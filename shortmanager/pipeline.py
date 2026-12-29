@@ -252,6 +252,8 @@ class Pipeline:
                 self.store.update_short(short["id"], status="queued", progress=0)
                 raise
             self.store.update_short(short["id"], status="error", message=str(error)[:300] or "Nieoczekiwany błąd.")
+            if isinstance(error, render.BadReel):
+                self.store.update_short(short["id"], opening=None)  # ponowna próba poszuka innego początku
             self.store.log("Shorts", f"Rolka „{short['title']}” się nie wyrenderowała.", why=str(error)[:300],
                            todo="Kliknij „Spróbuj ponownie” przy filmie.", details=traceback.format_exc())
             return

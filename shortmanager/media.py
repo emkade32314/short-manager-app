@@ -71,22 +71,6 @@ def frames(video, times, out_dir, width=640, crop=None):
         return {second: path for second, path in pool.map(grab, times) if path.exists() and path.stat().st_size}
 
 
-def overview(video, out_dir, every=5.0, width=640, crop=None):
-    """Klatki z całego filmu, mniej więcej co `every` sekund, w jednym szybkim przebiegu: {sekunda: plik}.
-
-    Bierze tylko klatki kluczowe, więc sekundy są takie, jakie wypadną, a nie co do ułamka równe.
-    """
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    look = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{every})'," + (f"crop={crop}," if crop else "") + f"scale={width}:-2,showinfo"
-    cmd = [FFMPEG, "-y", "-hide_banner", "-nostdin", "-nostats", "-skip_frame", "nokey", "-i", str(video), "-an", "-vf", look,
-           "-fps_mode", "passthrough", "-q:v", "4", str(out_dir / "p%06d.jpg")]
-    log = subprocess.run(cmd, capture_output=True, text=True, errors="replace").stderr
-    times = [round(float(t), 3) for t in re.findall(r"Parsed_showinfo.*?pts_time:\s*([\d.]+)", log)]
-    files = {t: out_dir / f"p{number:06d}.jpg" for number, t in enumerate(times, 1)}
-    return {t: path for t, path in files.items() if path.exists()}
-
-
 def quietest(video, start, end, default=None):
     """Najcichsza chwila w przedziale: tam cięcie nie rozrywa słowa. Bez dźwięku oddaje `default` albo środek."""
     start = max(0.0, start)

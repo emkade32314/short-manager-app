@@ -19,6 +19,7 @@ MIN_LEN = 25                           # rolka po przesunięciu początku nie mo
 HOOK_MIN, HOOK_MAX = 2.5, 4.5
 BATCH = 90                             # klatek w jednym zapytaniu, bo darmowy klucz ma mało zapytań dziennie
 HOOK_POINTS = (0.5, 1, 2)              # w tych sekundach wstawki też musi być widać Pateca
+LOOK_EVERY = 3.0                       # co ile sekund szukać w całym filmie ujęć na wstawki
 HOOK_ROUNDS = 3                        # ile kandydatek sprawdzić dla jednej rolki, zanim się poddamy
 IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -63,16 +64,32 @@ def _steps(start, end, step):
     return [round(start + i * step, 3) for i in range(count + 1)] if end >= start else []
 
 
+def _with_big_face(frames, detect):
+    """{sekunda: (największa twarz, klatka)} dla klatek, na których widz zobaczy dużą twarz."""
+    seconds = sorted(frames)
+    found = {}
+    for second, faces in zip(seconds, detect([frames[s] for s in seconds])):
+        face = max(faces, key=lambda f: f["h"], default=None)
+        if face and face["h"] >= MIN_FACE and face["x"] > -0.05 and face["x"] + face["w"] < 1.05:
+            found[second] = (face, frames[second])
+    return found
+
+
+def opens_with_face(reel, crop, tmp, grab=media.frames, detect=detect_faces):
+    """Czy gotowa rolka naprawdę zaczyna się od dużej twarzy: w pierwszej klatce i pół sekundy później."""
+    return len(_with_big_face(grab(reel, [0, 0.5], tmp, width=FRAME_WIDTH, crop=crop), detect)) == 2
+
+
 class Openings:
     """Szuka początków dla wszystkich rolek z jednego filmu naraz, żeby zużyć jak najmniej zapytań do Gemini."""
 
     def __init__(self, client, refs_dir, video, duration, tmp, *, visible, closeup=closeup, detect=detect_faces,
-                 grab=media.frames, overview=media.overview, quiet=media.quietest):
+                 grab=media.frames, quiet=media.quietest):
         photos = sorted(p for p in Path(refs_dir).iterdir() if p.suffix.lower() in IMAGES)
         if not photos:
             raise NoPhotos("Baza zdjęć Pateca jest pusta. Dodaj zdjęcia w Ustawieniach.")
         self.client, self.video, self.duration, self.tmp, self.visible = client, video, duration, Path(tmp), visible
-        self.closeup, self.detect, self.grab, self.overview, self.quiet = closeup, detect, grab, overview, quiet
+        self.closeup, self.detect, self.grab, self.quiet = closeup, detect, grab, quiet
         self.refs = [gemini.text("Zdjęcia wzorcowe: Kuba Patec.")] + [gemini.image(p) for p in photos[:24]]
 
     def find_all(self, shorts, progress=lambda done: None):
@@ -101,17 +118,7 @@ class Openings:
     # --- rozpoznawanie -------------------------------------------------------------------------------------------
 
     def _big_faces(self, times):
-        return self._with_big_face(self.grab(self.video, sorted(times), self.tmp, width=FRAME_WIDTH, crop=self.visible))
-
-    def _with_big_face(self, frames):
-        """{sekunda: (największa twarz, klatka)} dla klatek, na których widz zobaczy dużą twarz."""
-        seconds = sorted(frames)
-        found = {}
-        for second, faces in zip(seconds, self.detect([frames[s] for s in seconds])):
-            face = max(faces, key=lambda f: f["h"], default=None)
-            if face and face["h"] >= MIN_FACE and face["x"] > -0.05 and face["x"] + face["w"] < 1.05:
-                found[second] = (face, frames[second])
-        return found
+        return _with_big_face(self.grab(self.video, sorted(times), self.tmp, width=FRAME_WIDTH, crop=self.visible), self.detect)
 
     def _is_patec(self, big):
         """Sekundy, w których na pierwszym planie na pewno jest Patec: tak twierdzą dwa różne modele."""
@@ -173,9 +180,8 @@ class Openings:
         for start, end in spans:
             faces = self._big_faces(_steps(math.ceil(start + 8), end - HOOK_MIN, 1.0))
             scenes.append(_largest(faces, count=3, apart=3))
-        everywhere = self.overview(self.video, self.tmp / "calosc", every=3.0, width=FRAME_WIDTH, crop=self.visible)
-        inside = {t: path for t, path in everywhere.items() if 5 <= t <= self.duration - 10}
-        pool = _largest(self._with_big_face(inside), count=max(30, BATCH - 3 * len(spans)), apart=10)
+        everywhere = self._big_faces(_steps(5, self.duration - 10, LOOK_EVERY))
+        pool = _largest(everywhere, count=max(30, BATCH - 3 * len(spans)), apart=10)
         progress(0.6)
         sure = self._is_patec({**pool, **{t: face for scene in scenes for t, face in scene.items()}})
         progress(0.8)

@@ -57,7 +57,6 @@ class World:
 
     def openings(self):
         return faces.Openings(self, self.refs, "film.mp4", DURATION, self.tmp / "k", visible="iw:ih", closeup=lambda frame, face, out: frame, detect=self.detect, grab=self.grab,
-                              overview=lambda video, out, every, width, crop: self.grab(video, [i * every for i in range(int(DURATION / every))], out, crop=crop),
                               quiet=lambda video, a, b, default=None: (a + b) / 2 if default is None else default)
 
     def find(self, *shorts):
@@ -167,3 +166,15 @@ def test_closeup_shows_the_face_next_to_the_frame(tmp_path):
     for face in ({"x": 0.4, "y": 0.3, "w": 0.1, "h": 0.2}, {"x": 0.9, "y": -0.02, "w": 0.2, "h": 0.5}):
         info = media.probe(faces.closeup(frame, face, tmp_path / "z.jpg"))
         assert (info["width"], info["height"]) == (640 + 768, 640)
+
+
+@pytest.mark.parametrize("seen, good", [({0: True, 0.5: True}, True), ({0: False, 0.5: True}, False), ({0: True, 0.5: False}, False), ({0: True}, False)])
+def test_finished_reel_must_open_with_a_face(tmp_path, seen, good):
+    """Ostatnia kontrola nie wierzy żadnym sekundom z wcześniejszych kroków, tylko patrzy na gotowy plik."""
+    def grab(video, times, out, width, crop):
+        assert (video, crop) == ("rolka.mp4", "2160:1822")
+        return {t: t for t in times if t in seen}
+
+    def detect(frames):
+        return [[{"x": 0.4, "y": 0.2, "w": 0.2, "h": 0.4 if seen[t] else 0.05}] for t in frames]
+    assert faces.opens_with_face("rolka.mp4", "2160:1822", tmp_path, grab=grab, detect=detect) is good

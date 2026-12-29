@@ -63,4 +63,7 @@ class Steps:
             picture = template.render(template.Template(self.places.template), short["title"], folder, self.places.support / "szablon-wzor.json")
             progress(0.2)
             render.compose(film["file"], short["opening"], picture, out, lambda done: progress(0.2 + 0.8 * done))
-        render.check(out, film["file"], short["opening"])
+            render.check(out, film["file"], short["opening"])
+            facts = media.probe(film["file"])
+            if not faces.opens_with_face(out, layout.layout_for(facts["width"], facts["height"]).reel_crop, folder / "kontrola"):
+                raise render.BadReel("Na początku gotowej rolki nie widać twarzy.")

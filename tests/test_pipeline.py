@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from shortmanager import faces, gemini, media, moments, places as places_module, template, youtube
+from shortmanager import faces, gemini, media, moments, places as places_module, render, template, youtube
 from shortmanager.pipeline import Pipeline
 from shortmanager.places import Places
 from shortmanager.settings import Settings
@@ -221,6 +221,16 @@ def test_one_bad_reel_does_not_stop_the_rest(w):
     w.p.retry("aaaaaaaaaaa")
     w.run()
     assert w.files() == ["DRUGA", "PIERWSZA", "TRZECIA"] and w.steps.count("openings") == 1
+
+
+def test_reel_with_a_wrong_start_gets_a_new_one_when_retried(w):
+    w.steps.fail["render"] = [render.BadReel("Na początku gotowej rolki nie widać twarzy.")]
+    w.p.add(URL)
+    w.run()
+    assert w.shorts()["PIERWSZA"]["status"] == "error"
+    w.p.retry("aaaaaaaaaaa")
+    w.run()
+    assert w.shorts()["PIERWSZA"]["status"] == "done" and w.steps.calls.count(("openings", 1)) == 1
 
 
 def test_unexpected_error_does_not_kill_the_queue(w):

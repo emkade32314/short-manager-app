@@ -1,3 +1,4 @@
+import subprocess
 import pytest
 
 from shortmanager import media
@@ -54,8 +55,23 @@ def test_silent_film_keeps_the_given_second(tmp_path):
     assert media.quietest(path, 0.5, 1.5, default=0.7) == 0.7
 
 
-def test_overview_has_real_times(clip, tmp_path):
-    found = media.overview(clip, tmp_path / "o", every=1.0)
-    assert found and min(found) == 0 and all(0 <= t < 4 for t in found)
-    times = sorted(found)
-    assert all(b - a >= 1.0 for a, b in zip(times, times[1:]))
+@pytest.fixture(scope="module")
+def film_with_open_groups(tmp_path_factory):
+    """Co sekundę jaśniejszy o 8. Kodowany jak starsze filmy z YouTube: grupy klatek sięgają do poprzednich."""
+    path = tmp_path_factory.mktemp("stary") / "film.mp4"
+    media.run_ffmpeg(["-f", "lavfi", "-i", "nullsrc=s=320x180:r=30:d=30,geq=lum='16+8*floor(T)':cb=128:cr=128", "-c:v", "libx264",
+                      "-x264-params", "open-gop=1:keyint=45:min-keyint=20:bframes=3:scenecut=0", str(path)])
+    return path
+
+
+def brightness(picture):
+    raw = subprocess.run([media.FFMPEG, "-v", "error", "-i", str(picture), "-vf", "scale=1:1:out_range=tv,format=yuv420p,extractplanes=y",
+                          "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+    return raw[0]
+
+
+def test_pictures_come_from_the_seconds_they_claim(film_with_open_groups, tmp_path):
+    pictures = media.frames(film_with_open_groups, [i + 0.5 for i in range(1, 29, 3)], tmp_path)
+    assert len(pictures) == 10
+    for second, picture in pictures.items():
+        assert abs(brightness(picture) - (16 + 8 * int(second))) <= 5, second
