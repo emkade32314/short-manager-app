@@ -119,7 +119,7 @@ def find(client, url, duration, progress=lambda done: None, known=None, save=lam
         name = f"{window[0]}-{window[1]}"
         if name not in known:
             prompt = PROMPT.format(start=window[0], end=window[1], min_len=MIN_LEN, max_len=MAX_LEN, max_pair=MAX_PAIR)
-            answer, _ = client.ask([gemini.youtube_clip(url, *window), gemini.text(prompt)], resolution="LOW", temperature=0.35, timeout=240)
+            answer, _ = client.ask([gemini.youtube_clip(url, *window), gemini.text(prompt)], resolution="LOW", temperature=0.35, timeout=90)
             known[name] = clean(gemini.as_list(answer), duration, window)
             save({name: known[name]})
         found += known[name]
