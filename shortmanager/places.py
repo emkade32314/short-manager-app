@@ -38,6 +38,14 @@ class Places:
         return self.support / "szablon.mogrt"
 
     @property
+    def guidelines(self):
+        return self.support / "wytyczne.docx"
+
+    @property
+    def guidelines_before(self):
+        return self.support / "wytyczne-poprzednie.docx"
+
+    @property
     def films(self):
         return self.work / "filmy"
 
