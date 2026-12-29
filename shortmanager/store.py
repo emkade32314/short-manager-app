@@ -1,4 +1,4 @@
-"""Stan programu w SQLite: filmy, rolki, pomysły, pobrania i dziennik błędów. Przeżywa restart w dowolnym momencie."""
+"""Stan programu w SQLite: filmy, rolki, pomysły, pobrania, urządzenia i dziennik błędów. Przeżywa restart w dowolnym momencie."""
 import json
 import re
 import sqlite3
@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL,
     lines INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'queued', progress REAL NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
     count INTEGER, files TEXT, attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, secret_hash TEXT NOT NULL UNIQUE, added REAL NOT NULL, seen REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, area TEXT NOT NULL, what TEXT NOT NULL,
@@ -178,6 +181,21 @@ class Store:
 
     def remove_download(self, download_id):
         self._run("DELETE FROM downloads WHERE id = ?", (download_id,))
+
+    def add_device(self, name, secret_hash, now):
+        self._run("INSERT INTO devices (name, secret_hash, added, seen) VALUES (?, ?, ?, ?)", (name, secret_hash, now, now))
+
+    def devices(self):
+        return self._rows("SELECT id, name, added, seen FROM devices ORDER BY id")
+
+    def device(self, secret_hash):
+        return next(iter(self._rows("SELECT id, name, added, seen FROM devices WHERE secret_hash = ?", (secret_hash,))), None)
+
+    def see_device(self, device_id, now):
+        self._update("devices", device_id, {"seen": now})
+
+    def remove_device(self, device_id):
+        self._run("DELETE FROM devices WHERE id = ?", (device_id,))
 
     def log(self, area, what, why="", todo="", details=""):
         """Wpis w dzienniku: co robił program, co się stało, dlaczego i co z tym zrobić."""
