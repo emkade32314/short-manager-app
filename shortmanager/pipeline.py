@@ -119,7 +119,7 @@ class Pipeline:
         self._stopping.set()
         self._wake.set()
         if self._thread and self._thread is not threading.current_thread():
-            self._thread.join(timeout=15)
+            self._thread.join(timeout=5)  # odpowiedź Gemini może iść minutami, a po restarcie krok i tak rusza od nowa
 
     def recover(self):
         """Po przerwanej pracy: to, co było w trakcie, wraca do kolejki."""
