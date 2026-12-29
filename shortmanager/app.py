@@ -59,8 +59,26 @@ class App:
             shorts = [{**{k: s[k] for k in SHORT_FIELDS}, "length": pieces_length(s), "opening": (s["opening"] or {}).get("kind"),
                        "has_file": bool(s["file"])} for s in self.store.shorts(film["id"])]
             films.append({**{k: film[k] for k in FILM_FIELDS}, "shorts": shorts})
-        return {"version": VERSION, "disk": self.places.disk_name, "disk_ready": self.places.work_disk_ready(),
-                "problems": self._problems(films), "films": films, "update": {k: v for k, v in self.updates.view().items() if k in ("ready", "news")}}
+        problems = self._problems(films)
+        return {"version": VERSION, "doing": self._doing(problems), "busy": self._working(), "disk": self.places.disk_name, "disk_ready": self.places.work_disk_ready(),
+                "problems": problems, "films": films, "update": {k: v for k, v in self.updates.view().items() if k in ("ready", "news")}}
+
+    def _working(self):
+        return any(worker.working for worker in (self.pipeline, self.thinker, self.downloader))
+
+    def _doing(self, problems):
+        """Jedno zdanie na pasek menu Maca."""
+        if self.pipeline.working:
+            film = self.store.film(self.pipeline.current) or {}
+            return f"Film: {film.get('title') or film.get('url', '')}"
+        if self.downloader.working:
+            return "Pobieram plik"
+        if self.thinker.working:
+            return "Wymyślam pomysły"
+        if problems:
+            return problems[0]["text"]
+        waiting = self.store.unfinished()
+        return f"Czeka: {waiting}" if waiting else "Nic się nie dzieje"
 
     def _problems(self, films):
         found = []

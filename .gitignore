@@ -21,3 +21,4 @@ ustawienia*.json
 *.jpeg
 *.png
 *.log
+build/

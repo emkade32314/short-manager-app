@@ -449,3 +449,20 @@ def test_clicks_and_file_downloads_postpone_the_update_but_the_screen_does_not(w
     file.write_bytes(b"film")
     w.get(f"/api/shorts/{w.film_with_reel(file=str(file))}/file")
     assert len(touched) == 2
+
+
+def test_menu_bar_says_what_is_going_on(w):
+    doing = lambda: (w.get("/api/state")[1]["doing"], w.get("/api/state")[1]["busy"])
+    assert doing() == ("Nic się nie dzieje", False)
+    w.store.add_film(FILM, "https://youtu.be/x")
+    w.store.update_film(FILM, title="Rowerem przez góry", status="waiting")
+    assert doing() == ("Czeka: 1", False)
+    w.pipeline._current = FILM
+    assert doing() == ("Film: Rowerem przez góry", True)
+    w.pipeline._current, w.downloader._current = None, 5
+    assert doing() == ("Pobieram plik", True)
+    w.downloader._current, w.thinker._current = None, 7
+    assert doing() == ("Wymyślam pomysły", True)
+    w.thinker._current = None
+    w.settings.update({"render_folder": ""})
+    assert doing() == ("Wybierz folder na gotowe rolki.", False)

@@ -63,6 +63,8 @@ def test_program_ends_together_with_the_app(tmp_path):
                             "--port", str(port), "--no-browser", "--with-app", "--support", str(support)], cwd=PROGRAM, stdout=subprocess.DEVNULL)
     try:
         assert wait_until(lambda: answers(port)), "program nie wstał"
+        second = subprocess.run([sys.executable, "-m", "shortmanager", "--port", str(port), "--no-browser", "--with-app", "--support", str(support)], cwd=PROGRAM, stdout=subprocess.DEVNULL)
+        assert second.returncode == 3  # aplikacja wie, że port jest jeszcze zajęty
     finally:
         app.kill()  # nagła śmierć, bez pożegnania
         app.wait()

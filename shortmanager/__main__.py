@@ -24,6 +24,7 @@ from .updates import LATEST, Updates
 SUPPORT = Path.home() / "Library/Application Support/Short Manager 1"
 OLD_PROGRAM = Path("/Applications/ShortManager")
 PORT = 8770
+PORT_TAKEN = 3  # aplikacja poczeka, aż poprzednie uruchomienie się zamknie
 
 
 def follow(parent, stop):
@@ -72,6 +73,8 @@ def main():
         server = make_server(app, options.port)
     except OSError:  # port zajęty, czyli program już działa
         print(f"Program już działa: {address}")
+        if options.with_app:
+            return PORT_TAKEN
         webbrowser.open(address)
         return 0
 
