@@ -1,0 +1,23 @@
+# Środowisko i narzędzia
+.venv/
+bin/
+__pycache__/
+*.pyc
+.pytest_cache/
+.superpowers/
+.DS_Store
+._*
+# Dane użytkownika: nigdy do repozytorium
+ustawienia*.json
+*.db
+*.db-*
+*.mogrt
+*.aep
+*.mp4
+*.mov
+*.wav
+*.tif
+*.jpg
+*.jpeg
+*.png
+*.log
