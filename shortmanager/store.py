@@ -135,6 +135,10 @@ class Store:
                                   + (SELECT count(*) FROM shorts WHERE status = 'waiting_folder')
                                   + (SELECT count(*) FROM downloads WHERE status NOT IN ('done', 'error')) AS total""")[0]["total"]
 
+    def busy(self):
+        """Czy jest coś do zrobienia, razem z pomysłami."""
+        return self.unfinished() > 0 or any(job["status"] != "error" for job in self.idea_jobs())
+
     def add_idea_job(self, topic):
         return self._run("INSERT INTO idea_jobs (topic, created) VALUES (?, ?)", (topic, time.time())).lastrowid
 

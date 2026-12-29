@@ -30,6 +30,10 @@ async function api(path, body) {
   } catch {
     throw new Error("Program nie odpowiada. Sprawdź, czy jest włączony.");
   }
+  if (response.status === 401) {  // to urządzenie zostało odłączone
+    location.reload();
+    return new Promise(() => {});
+  }
   const answer = await response.json();
   if (!response.ok) throw new Error(answer.error);
   return answer;
@@ -41,6 +45,34 @@ const clock = (seconds) => {
 };
 const hour = (at) => new Date(at * 1000).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
 const percent = (done) => `${Math.round(done * 100)}%`;
+
+let thisDevice = null;  // null: ekran na Macu z programem
+
+/** Na Macu plik pokazuje się w folderze, a na telefonie i drugim komputerze da się go pobrać. */
+function fileButtons(address, count, reveal) {
+  if (thisDevice === null) return [el("button", { onclick: reveal }, "Pokaż w folderze")];
+  return Array.from({ length: count }, (_, n) => el("a", { className: "button", href: address(n), download: "" }, count > 1 ? `Pobierz plik ${n + 1}` : "Pobierz plik"));
+}
+
+/** Schowek przeglądarki działa tylko na Macu z programem. Pod adresem z sieci domowej trzeba skopiować po staremu. */
+async function copy(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const before = document.activeElement, area = el("textarea", { className: "aside", value: text, readOnly: true });
+  (document.querySelector("dialog[open]") || document.body).append(area);
+  area.focus();
+  area.setSelectionRange(0, text.length);
+  const done = document.execCommand("copy");
+  area.remove();
+  before?.focus();
+  if (!done) throw new Error("Nie udało się skopiować.");
+}
+
+const contents = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.split(",")[1] || "");
+  reader.onerror = () => reject(new Error("Nie udało się odczytać tego pliku."));
+  reader.readAsDataURL(file);
+});
 
 /* --- zakładki --- */
 
@@ -99,7 +131,7 @@ function reelRow(reel, film) {
     el("div", { className: "grow" }, el("b", {}, reel.title), el("span", { className: "quiet" }, facts),
       problem && el("div", { className: "note bad" }, problem)),
     el("span", { className: `tag ${kind}` }, reel.status === "rendering" ? `${label}, ${percent(reel.progress)}` : label),
-    reel.has_file ? el("button", { onclick: (e) => act(e.target, `/api/shorts/${reel.id}/reveal`) }, "Pokaż w folderze") : null,
+    ...(reel.has_file ? fileButtons(() => `/api/shorts/${reel.id}/file`, 1, (e) => act(e.target, `/api/shorts/${reel.id}/reveal`)) : []),
     reel.status === "rendering" ? null : el("button", { onclick: () => rename(reel) }, "Zmień tytuł"));
 }
 
@@ -131,6 +163,8 @@ function filmBlock(film) {
 let shown = "";
 
 function show(state) {
+  thisDevice = state.device;
+  document.body.classList.toggle("remote", thisDevice !== null);
   $("disk").textContent = state.disk_ready ? `Dysk ${state.disk} podłączony` : "";
   $("version").textContent = `Short Manager ${state.version}`;
   const fresh = JSON.stringify([state.problems, state.films]);
@@ -229,7 +263,7 @@ function ideaBody(idea) {
 
 async function copyIdea(button, text) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copy(text);
     button.textContent = "Skopiowane";
   } catch {
     button.textContent = "Nie udało się skopiować";
@@ -374,7 +408,7 @@ function downloadRow(d) {
       d.message && el("div", { className: d.status === "error" ? "note bad" : "note" }, d.message + later),
       working ? el("progress", { max: 1, value: d.progress, "aria-label": label }) : null),
     el("span", { className: `tag ${kind}` }, label),
-    d.saved ? el("button", { onclick: go("reveal") }, "Pokaż w folderze") : null,
+    ...(d.saved ? fileButtons((n) => `/api/downloads/${d.id}/files/${n}`, d.saved, go("reveal")) : []),
     stuck ? el("button", { onclick: go("retry") }, "Spróbuj ponownie") : null,
     el("button", { className: "plain", onclick: go("remove"), title: d.saved ? "Plik zostanie w folderze" : "" }, working ? "Przerwij" : "Usuń z listy"));
 }
@@ -418,7 +452,8 @@ function remove(film) {
     (waiting ? ` Rolki, które jeszcze czekają na folder (${waiting}), przepadną.` : ""), () => act($("remove-yes"), `/api/films/${film.id}/remove`));
 }
 
-function confirmRemove(title, text, yes) {
+function confirmRemove(title, text, yes, word = "Usuń") {
+  $("remove-yes").textContent = word;
   $("remove-title").textContent = title;
   $("remove-text").textContent = text;
   $("remove-yes").onclick = (event) => {
@@ -431,49 +466,35 @@ function confirmRemove(title, text, yes) {
 
 /* --- Ustawienia --- */
 
+const MODELS = ["model", "ideas_model"], FOLDERS = ["render_folder", "downloads_folder", "work_folder"];
+const day = (at) => new Date(at * 1000).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" });
+
+const listRow = (text, button, label, onclick) => el("div", { className: "row" }, el("span", { className: "grow" }, text), el("button", { className: "plain", "aria-label": label, onclick }, button));
+
 function showSettings(settings) {
-  $("folder").textContent = settings.render_folder || "Nie wybrano";
-  $("downloads-folder").textContent = settings.downloads_folder;
-  $("keys").replaceChildren(...settings.gemini_keys.tails.map((tail) => el("div", { className: "row" },
-    el("span", { className: "grow" }, `Klucz kończący się na ${tail}`),
-    el("button", { className: "plain", onclick: () => save({ remove_gemini_key: tail }, "key-note") }, "Usuń klucz"))));
+  for (const name of FOLDERS) $(name).textContent = settings[name] || "Nie wybrano";
+  $("keys").replaceChildren(...settings.gemini_keys.tails.map((tail) => listRow(`Klucz kończący się na ${tail}`, "Usuń", `Usuń klucz kończący się na ${tail}`,
+    () => change("key-note", "/api/settings", { remove_gemini_key: tail }))));
+  $("notify").replaceChildren(...settings.notify.map(({ place, tail }) => listRow(`${place}, kończy się na ${tail}`, "Usuń", `Usuń adres ${place} kończący się na ${tail}`,
+    () => change("notify-note", "/api/settings", { remove_notify: tail }))));
+  $("try-notify").hidden = !settings.notify.length;
   const { title, points, previous } = settings.guidelines;
   $("guidelines").textContent = title ? `${title}, punkty checklisty: ${points}` : "Nie dodano. Potrzebny jest dokument Word (.docx).";
   $("old-guidelines").hidden = !previous;
+  showFaces(settings.faces);
   for (const id of MODELS) chooseModel(id, settings[id]);
 }
-
-const MODELS = ["model", "ideas_model"];
 
 function chooseModel(id, name) {
   if (![...$(id).options].some((o) => o.value === name)) $(id).add(new Option(name, name));
   $(id).value = name;
 }
 
-async function changeGuidelines(path, body) {
-  $("guidelines-note").textContent = "";
-  try {
-    showSettings(await api(path, body));
-    refreshIdeas();
-  } catch (error) {
-    $("guidelines-note").textContent = error.message;
-  }
-}
-$("new-guidelines").addEventListener("click", () => $("guidelines-file").click());
-$("old-guidelines").addEventListener("click", () => changeGuidelines("/api/guidelines/restore", {}));
-$("guidelines-file").addEventListener("change", () => {
-  const [file] = $("guidelines-file").files;
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => changeGuidelines("/api/guidelines", { file: reader.result.split(",")[1] || "" });
-  reader.readAsDataURL(file);
-  $("guidelines-file").value = "";
-});
-
-async function save(change, note) {
+/** Zmiana w Ustawieniach: wysyła, pokazuje nowy stan albo wyjaśnia pod spodem, czemu się nie udało. */
+async function change(note, path, body = {}, update = showSettings) {
   $(note).textContent = "";
   try {
-    showSettings(await api("/api/settings", change));
+    update(await api(path, body));
     refresh();
     return true;
   } catch (error) {
@@ -482,50 +503,144 @@ async function save(change, note) {
   }
 }
 
-async function loadSettings() {
+/** Przycisk, który otwiera wybór pliku i oddaje wybrane pliki po kolei. */
+function filePicker(button, input, take) {
+  $(button).addEventListener("click", () => $(input).click());
+  $(input).addEventListener("change", async () => {
+    const files = [...$(input).files];
+    $(input).value = "";
+    $(button).disabled = true;
+    for (const [n, file] of files.entries()) await take(file, n, files.length);
+    $(button).disabled = false;
+  });
+}
+
+/* foldery, klucze, modele */
+
+document.querySelectorAll("[data-folder]").forEach((button) => button.addEventListener("click", async () => {
+  button.disabled = true;
+  await change("folder-note", "/api/settings/choose-folder", { which: button.dataset.folder });
+  button.disabled = false;
+}));
+$("add-key").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (await change("key-note", "/api/settings", { add_gemini_key: $("key").value })) $("key").value = "";
+});
+for (const id of MODELS) $(id).addEventListener("change", () => change("key-note", "/api/settings", { [id]: $(id).value }));
+
+/* zdjęcia, szablon, wytyczne */
+
+function showFaces(names) {
+  $("faces").replaceChildren(...names.map((name, n) => el("figure", {},
+    el("img", { src: `/api/faces/${encodeURIComponent(name)}`, alt: `Zdjęcie ${n + 1}`, loading: "lazy" }),
+    el("button", { className: "plain", "aria-label": `Usuń zdjęcie ${n + 1}`, onclick: () => confirmRemove("Usunąć to zdjęcie z bazy?", "Nie da się go przywrócić, ale można dodać je jeszcze raz.",
+      () => change("faces-note", `/api/faces/${encodeURIComponent(name)}/remove`)) }, "Usuń"))));
+}
+let refusedFaces = [];
+filePicker("add-faces", "faces-files", async (file, n, count) => {
+  if (n === 0) refusedFaces = [];
+  if (count > 1) $("faces-note").textContent = `Dodaję ${n + 1} z ${count}`;
   try {
-    showSettings(await api("/api/settings"));
-    showJournal((await api("/api/journal")).entries);
-    const { models } = await api("/api/models");
-    for (const id of MODELS) {
-      const chosen = $(id).value;
-      $(id).replaceChildren(new Option("Wybiera program", ""), ...models.map((m) => new Option(m, m)));
-      chooseModel(id, chosen);
-    }
+    showSettings(await api("/api/faces", { file: await contents(file) }));
   } catch (error) {
-    $("key-note").textContent = error.message;
+    refusedFaces.push(`${file.name}: ${error.message}`);
+  }
+  if (n === count - 1) $("faces-note").textContent = refusedFaces.join(" ");
+});
+
+function showTemplate({ title, missing, previous }) {
+  $("template").textContent = title ? `Tytuł wzorcowy: ${title}` : "Nie dodano. Potrzebny jest plik .mogrt z After Effects.";
+  $("template-note").textContent = missing.length ? `Na Macu brakuje: ${missing.join(", ")}. Bez tego rolki się nie wyrenderują.` : "";
+  $("old-template").hidden = !previous;
+}
+async function sendFile(note, path, file, update) {
+  try {
+    await change(note, path, { file: await contents(file) }, update);
+  } catch (error) {
+    $(note).textContent = error.message;
   }
 }
+const newGuidelines = (settings) => { showSettings(settings); refreshIdeas(); };
+filePicker("new-template", "template-file", (file) => sendFile("template-note", "/api/template", file, showTemplate));
+$("old-template").addEventListener("click", () => change("template-note", "/api/template/restore", {}, showTemplate));
+filePicker("new-guidelines", "guidelines-file", (file) => sendFile("guidelines-note", "/api/guidelines", file, newGuidelines));
+$("old-guidelines").addEventListener("click", () => change("guidelines-note", "/api/guidelines/restore", {}, newGuidelines));
+
+/* urządzenia */
+
+let codeShown = false, shownDevices = "";
+
+function showDevices(view) {
+  const fresh = JSON.stringify(view);
+  codeShown = view.code !== null;
+  if (fresh === shownDevices) return;
+  shownDevices = fresh;
+  $("show-code").textContent = view.code ? "Pokaż nowy kod" : "Pokaż kod";
+  $("pairing").replaceChildren(...(view.code ? [
+    el("div", { className: "code", "aria-label": `Kod: ${[...view.code.code].join(" ")}` }, `${view.code.code.slice(0, 3)} ${view.code.code.slice(3)}`),
+    el("p", { className: "quiet" }, `Kod działa raz, do ${hour(view.code.expires)}. Na telefonie albo drugim komputerze otwórz w przeglądarce adres i wpisz kod.`),
+    ...(view.addresses.length ? view.addresses.map((a) => el("p", {}, el("b", {}, a.url), el("span", { className: "quiet" }, a.place)))
+      : [el("p", { className: "bad" }, "Ten Mac nie jest teraz połączony z żadną siecią.")]),
+  ] : []));
+  swap($("devices"), ...view.devices.map((d) => el("div", { className: "row" },
+    el("div", { className: "grow" }, el("b", {}, d.id === thisDevice ? `${d.name}, to urządzenie` : d.name), el("span", { className: "quiet" }, `Ostatnio: ${day(d.seen)}`)),
+    el("button", { className: "plain", "aria-label": `Odłącz ${d.name}`, onclick: () => confirmRemove(`Odłączyć ${d.name}?`, "Żeby wejść znowu, trzeba będzie wpisać nowy kod.",
+      () => change("devices-note", `/api/devices/${d.id}/remove`, {}, showDevices), "Odłącz") }, "Odłącz"))));
+}
+$("show-code").addEventListener("click", () => change("devices-note", "/api/devices/code", {}, showDevices));
+const refreshDevices = async () => showDevices(await api("/api/devices"));
+
+/* powiadomienia i dziennik */
+
+$("add-notify").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (await change("notify-note", "/api/settings", { add_notify: $("notify-address").value })) $("notify-address").value = "";
+});
+$("try-notify").addEventListener("click", async () => {
+  $("try-notify").disabled = true;
+  await change("notify-note", "/api/notify/test", {}, () => ($("notify-note").textContent = "Wysłane. Sprawdź telefon."));
+  $("try-notify").disabled = false;
+});
 
 function showJournal(entries) {
   $("journal").replaceChildren(...(entries.length ? entries.map((e) => el("div", { className: "entry" },
-    el("div", { className: "quiet" }, `${new Date(e.at * 1000).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" })}, ${e.area}`),
+    el("div", { className: "quiet" }, `${day(e.at)}, ${e.area}`),
     el("div", {}, e.what), e.why && el("div", { className: "quiet" }, e.why), e.todo && el("div", {}, e.todo),
     e.details && el("details", {}, el("summary", {}, "Pokaż szczegóły"), el("pre", {}, e.details))))
     : [el("span", { className: "quiet" }, "Pusto. Trafia tu tylko to, czego program nie naprawił sam.")]));
 }
 
-$("add-key").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (await save({ add_gemini_key: $("key").value }, "key-note")) $("key").value = "";
-});
-for (const id of MODELS) $(id).addEventListener("change", () => save({ [id]: $(id).value }, "key-note"));
-document.querySelectorAll("[data-folder]").forEach((button) => button.addEventListener("click", async () => {
-  button.disabled = true;
-  try {
-    showSettings(await api("/api/settings/choose-folder", { which: button.dataset.folder }));
-    refresh();
-  } catch (error) {
-    $("key-note").textContent = error.message;
+async function loadSettings() {
+  const parts = [
+    ["folder-note", async () => showSettings(await api("/api/settings"))],
+    ["template-note", async () => showTemplate(await api("/api/template"))],
+    ["devices-note", refreshDevices],
+    ["notify-note", async () => showJournal((await api("/api/journal")).entries)],
+    ["key-note", async () => {
+      const { models } = await api("/api/models");
+      for (const id of MODELS) {
+        const chosen = $(id).value;
+        $(id).replaceChildren(new Option("Wybiera program", ""), ...models.map((m) => new Option(m, m)));
+        chooseModel(id, chosen);
+      }
+    }],
+  ];
+  for (const [note, load] of parts) {
+    try {
+      await load();
+    } catch (error) {
+      $(note).textContent = error.message;
+    }
   }
-  button.disabled = false;
-}));
+}
 
-openPage(["reels", "downloader", "settings"].find((p) => `#${p}` === location.hash) || "shorts");
-refresh();
+/* --- start --- */
+
+refresh().then(() => openPage(["reels", "downloader", "settings"].find((p) => `#${p}` === location.hash) || "shorts"));
 setInterval(() => {
   if (document.hidden) return;
   refresh();
   if (!$("reels").hidden) refreshIdeas();
   if (!$("downloader").hidden) refreshDownloads();
+  if (!$("settings").hidden && codeShown) refreshDevices().catch(() => {});  // nowe urządzenie pojawia się samo
 }, 1500);

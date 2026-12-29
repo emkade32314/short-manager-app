@@ -60,44 +60,105 @@
     </section>
 
     <section id="settings" hidden>
-      <div class="row">
-        <div class="grow"><b>Folder na gotowe rolki</b><span class="quiet" id="folder"></span></div>
-        <button data-folder="render_folder" aria-label="Zmień folder na gotowe rolki">Zmień</button>
+      <div class="group">
+        <h2>Foldery</h2>
+        <div class="row">
+          <div class="grow"><b>Gotowe rolki</b><span class="quiet" id="render_folder"></span></div>
+          <button data-folder="render_folder" aria-label="Zmień folder na gotowe rolki">Zmień</button>
+        </div>
+        <div class="row">
+          <div class="grow"><b>Pliki z Downloadera</b><span class="quiet" id="downloads_folder"></span></div>
+          <button data-folder="downloads_folder" aria-label="Zmień folder na pliki z Downloadera">Zmień</button>
+        </div>
+        <div class="row">
+          <div class="grow"><b>Filmy i pliki robocze</b><span class="quiet" id="work_folder"></span></div>
+          <button data-folder="work_folder" aria-label="Zmień folder na filmy i pliki robocze">Zmień</button>
+        </div>
+        <p class="note bad" id="folder-note" role="alert"></p>
       </div>
-      <div class="row">
-        <div class="grow"><b>Folder na pobrane pliki</b><span class="quiet" id="downloads-folder"></span></div>
-        <button data-folder="downloads_folder" aria-label="Zmień folder na pobrane pliki">Zmień</button>
-      </div>
-      <div class="row top">
-        <div class="grow">
-          <b>Klucze Gemini</b>
-          <span class="quiet">Gdy na jednym skończy się limit, program przechodzi na następny.</span>
-          <div id="keys"></div>
-          <form class="bar" id="add-key">
-            <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="Nowy klucz Gemini" placeholder="Wklej nowy klucz">
-            <button>Dodaj klucz</button>
-          </form>
-          <p class="note" id="key-note" role="status"></p>
+
+      <div class="group">
+        <h2>Gemini</h2>
+        <div class="row top">
+          <div class="grow">
+            <b>Klucze</b>
+            <span class="quiet">Gdy na jednym skończy się limit, program przechodzi na następny.</span>
+            <div class="list" id="keys"></div>
+            <form class="bar" id="add-key">
+              <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="Nowy klucz Gemini" placeholder="Wklej nowy klucz">
+              <button>Dodaj klucz</button>
+            </form>
+            <p class="note" id="key-note" role="status"></p>
+          </div>
+        </div>
+        <div class="row reel">
+          <div class="grow"><b><label for="model">Model, który ogląda filmy</label></b><span class="quiet">Gdy jest zajęty, program bierze kolejny.</span></div>
+          <select id="model"><option value="">Wybiera program</option></select>
+        </div>
+        <div class="row reel">
+          <div class="grow"><b><label for="ideas_model">Model, który wymyśla pomysły</label></b><span class="quiet">Do zakładki Reels.</span></div>
+          <select id="ideas_model"><option value="">Wybiera program</option></select>
         </div>
       </div>
-      <div class="row">
-        <div class="grow"><b><label for="model">Model, który ogląda filmy</label></b><span class="quiet">Gdy jest zajęty, program bierze kolejny.</span></div>
-        <select id="model"><option value="">Wybiera program</option></select>
+
+      <div class="group">
+        <h2>Shorts i Reels</h2>
+        <div class="row top">
+          <div class="grow">
+            <b>Zdjęcia Pateca</b>
+            <span class="quiet">Według nich program rozpoznaje jego twarz. Na zdjęciu ma być tylko on.</span>
+            <div id="faces"></div>
+            <button id="add-faces">Dodaj zdjęcia</button>
+            <input type="file" id="faces-files" accept="image/*" multiple hidden>
+            <p class="note" id="faces-note" role="status"></p>
+          </div>
+        </div>
+        <div class="row reel">
+          <div class="grow"><b>Szablon do shortów</b><span class="quiet" id="template"></span><p class="note bad" id="template-note" role="alert"></p></div>
+          <button class="plain" id="old-template">Przywróć poprzedni</button>
+          <button id="new-template" aria-label="Wybierz plik z szablonem">Wybierz plik</button>
+          <input type="file" id="template-file" accept=".mogrt" hidden>
+        </div>
+        <div class="row reel">
+          <div class="grow"><b>Wytyczne do reelsów</b><span class="quiet" id="guidelines"></span><p class="note bad" id="guidelines-note" role="alert"></p></div>
+          <button class="plain" id="old-guidelines">Przywróć poprzednie</button>
+          <button id="new-guidelines" aria-label="Wybierz plik z wytycznymi">Wybierz plik</button>
+          <input type="file" id="guidelines-file" accept=".docx" hidden>
+        </div>
       </div>
-      <div class="row">
-        <div class="grow"><b><label for="ideas_model">Model, który wymyśla pomysły</label></b><span class="quiet">Do zakładki Reels.</span></div>
-        <select id="ideas_model"><option value="">Wybiera program</option></select>
+
+      <div class="group">
+        <h2>Urządzenia</h2>
+        <div class="row reel">
+          <div class="grow"><b>Telefon albo drugi komputer</b><span class="quiet">Otwiera ten sam program w przeglądarce. Ten Mac musi być włączony.</span></div>
+          <button id="show-code">Pokaż kod</button>
+        </div>
+        <div id="pairing" role="status"></div>
+        <div id="devices"></div>
+        <p class="note bad" id="devices-note" role="alert"></p>
       </div>
-      <div class="row reel">
-        <div class="grow"><b>Wytyczne do reelsów</b><span class="quiet" id="guidelines"></span><p class="note" id="guidelines-note" role="status"></p></div>
-        <button class="plain" id="old-guidelines">Przywróć poprzednie</button>
-        <button id="new-guidelines">Wybierz plik</button>
-        <input type="file" id="guidelines-file" accept=".docx" hidden>
+
+      <div class="group">
+        <h2>Program</h2>
+        <div class="row top">
+          <div class="grow">
+            <b>Powiadomienia na telefon</b>
+            <span class="quiet">Gdy rolki są gotowe albo coś się zatrzymało. Potrzebna jest aplikacja ntfy lub Bark.</span>
+            <div class="list" id="notify"></div>
+            <form class="bar" id="add-notify">
+              <input id="notify-address" autocomplete="off" spellcheck="false" aria-label="Adres z aplikacji ntfy albo Bark" placeholder="Wklej adres z aplikacji">
+              <button>Dodaj adres</button>
+            </form>
+            <p class="note" id="notify-note" role="status"></p>
+            <button id="try-notify" hidden>Wyślij próbne</button>
+          </div>
+        </div>
+        <div class="row top journal">
+          <div class="grow"><b>Dziennik błędów</b><div id="journal"></div></div>
+          <a class="button" href="/api/report" download>Zapisz raport</a>
+        </div>
+        <p class="quiet" id="version"></p>
       </div>
-      <div class="row top">
-        <div class="grow"><b>Dziennik błędów</b><div id="journal"></div></div>
-      </div>
-      <p class="quiet" id="version"></p>
     </section>
   </main>
 </div>
