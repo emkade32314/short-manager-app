@@ -6,6 +6,7 @@ jest. Dlatego po restarcie albo odłączeniu dysku praca idzie dalej od ostatnie
 import shutil
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 
 from . import delivery, faces, gemini, media, moments, render, titles, youtube
@@ -35,8 +36,8 @@ class Missing(Exception):
 
 
 class Pipeline(Worker):
-    def __init__(self, places, settings, store, steps, clock=time.time):
-        super().__init__("Shorts")
+    def __init__(self, places, settings, store, steps, clock=time.time, tell=None):
+        super().__init__("Shorts", tell=tell)
         self.places, self.settings, self.store, self.steps, self._clock = places, settings, store, steps, clock
         self._next_delivery = 0
 
@@ -134,6 +135,7 @@ class Pipeline(Worker):
         if analysed and not queued:
             message = "" if self.store.shorts(film["id"]) else "Gemini nie znalazło w tym filmie mocnych momentów."
             self.store.update_film(film["id"], status="done", progress=1, message=message, retry_at=None)
+            self.tell(film, "Rolki gotowe" if not message else "Film sprawdzony", f"{film['title']}: {message or self._summary(film)}")
         elif not film["file"] or not Path(film["file"]).exists():
             self._download(film)
         elif not analysed:
@@ -142,6 +144,11 @@ class Pipeline(Worker):
             self._find_openings(film, unopened)
         else:
             self._render(film, queued[0])
+
+    def _summary(self, film):
+        counts = Counter(s["status"] for s in self.store.shorts(film["id"]))
+        names = {"done": "gotowe", "waiting_folder": "czekają na folder", "error": "błędy", "rejected": "odrzucone"}
+        return ", ".join(f"{name}: {counts[status]}" for status, name in names.items() if counts[status])
 
     def _begin(self, film, status):
         self.store.update_film(film["id"], status=status, progress=0, message="", retry_at=None)
@@ -277,3 +284,4 @@ class Pipeline(Worker):
         self.store.update_film(film["id"], status="error", message=message)
         self.store.log("Shorts", f"Film „{(self.store.film(film['id']) or film)['title'] or film['url']}” się zatrzymał.",
                        why=message, todo=todo, details=traceback.format_exc())
+        self.tell(film, "Film się zatrzymał", f"{(self.store.film(film['id']) or film)['title'] or film['url']}: {message} {todo}")

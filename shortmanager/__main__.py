@@ -59,14 +59,14 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     app.door.sync()  # podłączone wcześniej urządzenia mogą wejść od razu
-    for worker in workers:
+    for worker in (*workers, app.notifier):
         worker.start()
     print(f"Short Manager działa: {address}", flush=True)
     if not options.no_browser:
         webbrowser.open(address)
     server.serve_forever()
     app.door.close()
-    for worker in workers:
+    for worker in (*workers, app.notifier):
         worker.stop()
     return 0
 

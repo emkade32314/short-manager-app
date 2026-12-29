@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import devices, gemini, guidelines, links, network, photos, template, youtube
+from . import devices, gemini, guidelines, links, network, notify, photos, template, youtube
 from .app import FILES, GET, ONLY_ON_THE_MAC, POST, Refused, text_of
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -85,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
             return {**self.app.state(), "device": self.device and self.device["id"]}
         if self.path in GET:
             return GET[self.path](self.app)
+        if self.path == "/api/report":
+            return Reply(self.app.report().encode(), "text/plain", headers={"Content-Disposition": 'attachment; filename="short-manager-raport.txt"'})
         if match := re.fullmatch(r"/api/ideas/(\d+)", self.path):
             return self.app.idea(match[1])
         if match := re.fullmatch(r"/api/faces/([^/]+)", self.path):
@@ -170,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
             result = self._let_in(work)()
         except Refused as refused:
             result, status = {"error": str(refused)}, refused.status
-        except (guidelines.BadGuidelines, template.TemplateError, photos.BadPhoto, links.BadLink, youtube.VideoUnavailable) as error:
+        except (guidelines.BadGuidelines, template.TemplateError, photos.BadPhoto, notify.BadAddress, links.BadLink, youtube.VideoUnavailable) as error:
             result, status = {"error": str(error)}, 400
         except (gemini.GeminiError, youtube.DownloadFailed) as error:
             result, status = {"error": str(error)}, 502

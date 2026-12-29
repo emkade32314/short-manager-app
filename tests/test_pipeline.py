@@ -374,3 +374,20 @@ def test_analysed_parts_of_a_film_are_not_asked_twice():
         moments.find(client, URL, 1100, known=known, save=known.update)
     assert len(moments.find(client, URL, 1100, known=known, save=known.update)) == 2
     assert client.asked == 3
+
+
+def test_the_end_of_a_film_is_announced_once(w):
+    told = []
+    w.p.tell = lambda film, title, text: told.append((title, text))
+    w.p.add(URL)
+    w.run()
+    assert len(told) == 1 and told[0][0] == "Rolki gotowe" and "gotowe: " in told[0][1]
+
+
+def test_film_that_stopped_is_announced(w):
+    told = []
+    w.p.tell = lambda film, title, text: told.append((title, text))
+    w.steps.fail["download"] = [youtube.VideoUnavailable("Film jest prywatny.")]
+    w.p.add(URL)
+    w.run()
+    assert len(told) == 1 and told[0][0] == "Film się zatrzymał" and "prywatny" in told[0][1]

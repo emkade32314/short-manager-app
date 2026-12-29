@@ -17,8 +17,8 @@ TEMPORARY = (youtube.DownloadFailed, media.MediaError, fetch.BadFile)
 
 
 class Downloader(Worker):
-    def __init__(self, places, settings, store, online=lambda: True, clock=time.time):
-        super().__init__("Downloader")
+    def __init__(self, places, settings, store, online=lambda: True, clock=time.time, tell=None):
+        super().__init__("Downloader", tell=tell)
         self.places, self.settings, self.store, self._online, self._clock = places, settings, store, online, clock
         self._titles = {}
 
@@ -88,6 +88,7 @@ class Downloader(Worker):
             self._fetch_rest(job, folder, files)
         self._clean(job["id"])
         self.store.update_download(job["id"], status="done", progress=1, message="", retry_at=None)
+        self.tell(job, "Plik pobrany", self._name(job))
 
     def _fetch_rest(self, job, folder, files):
         self.store.update_download(job["id"], status="downloading", progress=0, message="", retry_at=None)
@@ -138,7 +139,10 @@ class Downloader(Worker):
         else:
             self._give_up(job, "Nieoczekiwany błąd. Szczegóły są w dzienniku.", "Kliknij „Spróbuj ponownie”.")
 
+    def _name(self, job):
+        return (self.store.download(job["id"]) or job)["title"] or job["url"]
+
     def _give_up(self, job, message, todo):
         self.store.update_download(job["id"], status="error", message=message)
-        self.store.log("Downloader", f"Nie udało się pobrać: {self.store.download(job['id'])['title'] or job['url']}.", why=message, todo=todo,
-                       details=traceback.format_exc())
+        self.store.log("Downloader", f"Nie udało się pobrać: {self._name(job)}.", why=message, todo=todo, details=traceback.format_exc())
+        self.tell(job, "Plik się nie pobrał", f"{self._name(job)}: {message}")

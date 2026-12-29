@@ -58,6 +58,14 @@ def scrub(text):
     return text
 
 
+# Foldery zdradzają nazwy dysków i właściciela, a do zrozumienia błędu wystarczy nazwa pliku.
+_FOLDERS = re.compile(r'(?:/Volumes/[^/\n"]+|/Users/[^/\s"]+|~(?=/))(?:/(?:[^/\n"~]*[^/\s"~]/)*)?')
+
+
+def hide_paths(text):
+    return _FOLDERS.sub(lambda found: "…/" if found[0].endswith("/") else "…", text)
+
+
 class Store:
     def __init__(self, path):
         self._lock = threading.RLock()

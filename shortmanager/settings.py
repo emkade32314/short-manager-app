@@ -5,6 +5,8 @@ import shutil
 import threading
 from pathlib import Path
 
+from . import notify
+
 DEFAULTS = {
     "work_folder": "",    # filmy i pliki robocze
     "render_folder": "",
@@ -12,8 +14,9 @@ DEFAULTS = {
     "gemini_keys": [],
     "shorts_models": [],  # puste = kolejność domyślna z gemini.py
     "ideas_models": [],
+    "notify_targets": [],  # adresy ntfy i Bark
 }
-SECRETS = {"gemini_keys"}
+SECRETS = {"gemini_keys", "notify_targets"}
 IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
 
 
@@ -30,6 +33,11 @@ class Settings:
         with self._lock:
             value = self._data.get(key, default)
         return list(value) if isinstance(default, list) else value
+
+    def was_set(self, key):
+        """Czy ktoś to już ustawił, choćby na puste."""
+        with self._lock:
+            return key in self._data
 
     def update(self, changes):
         for key in changes:
@@ -62,9 +70,18 @@ def import_from_old(settings, places, old_dir):
         config = json.loads((old / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         config = {}
-    if config.get("gemini_api_key") and not settings.get("gemini_keys"):
+    if config.get("gemini_api_key") and not settings.was_set("gemini_keys"):
         settings.update({"gemini_keys": [config["gemini_api_key"].strip()]})
         taken.append("klucz Gemini")
+    if config.get("notify_enabled") and not settings.was_set("notify_targets"):
+        found = []
+        for typed in (config.get("ntfy_topic") and f"{config.get('ntfy_server') or 'https://ntfy.sh'}/{config['ntfy_topic']}", config.get("bark_url")):
+            try:
+                found += [notify.address(typed)] if typed else []
+            except notify.BadAddress:
+                continue
+        settings.update({"notify_targets": found})
+        taken += ["powiadomienia"] if found else []
     if config.get("render_export_folder") and not settings.get("render_folder"):
         settings.update({"render_folder": config["render_export_folder"]})
         taken.append("folder na rolki")

@@ -4,7 +4,7 @@ import subprocess
 import urllib.parse
 from pathlib import Path
 
-from . import VERSION, devices, gemini, guidelines, ideas, network, photos, template
+from . import VERSION, devices, gemini, guidelines, ideas, network, notify, photos, report, template
 from .door import Door
 from .pipeline import pieces_length
 from .places import Places
@@ -41,7 +41,9 @@ class App:
                  models=gemini.available, port=0, make_remote=None):
         """`make_remote(app)` robi serwer dla urządzeń z sieci. Bez niego program jest tylko dla tego Maca."""
         self.places, self.settings, self.store, self.port = places, settings, store, port
-        self.devices = devices.Devices(store)
+        self.devices, self.notifier = devices.Devices(store), notify.Notifier(settings, store)
+        for worker in (pipeline, thinker, downloader):
+            worker.tell = self.notifier.finished
         self.door = Door(lambda: make_remote(self), lambda: bool(make_remote) and bool(self.devices.all() or self.devices.code()), store)
         self.pipeline, self.thinker, self.downloader = pipeline, thinker, downloader
         self._reveal, self._choose_folder, self._models = reveal, choose_folder, models
@@ -73,6 +75,7 @@ class App:
         view = self.settings.public()
         return {"render_folder": view["render_folder"], "downloads_folder": view["downloads_folder"] or str(self.places.downloads),
                 "work_folder": str(self.places.work), "gemini_keys": view["gemini_keys"], "guidelines": self._guidelines(), "faces": photos.names(self.places.faces),
+                "notify": [{"place": notify.place(target), "tail": target[-4:]} for target in self.settings.get("notify_targets")],
                 **{name: next(iter(view[key]), "") for name, key in MODELS.items()}}
 
     def _guidelines(self):
@@ -119,6 +122,9 @@ class App:
 
     def journal(self):
         return {"entries": self.store.journal()}
+
+    def report(self):
+        return report.build(self)
 
     def view_devices(self):
         return {"devices": self.devices.all(), "code": self.devices.code(), "addresses": network.addresses(self.port)}
@@ -225,6 +231,13 @@ class App:
             self.settings.update({"gemini_keys": [*keys, value]})
         elif name == "remove_gemini_key":
             self.settings.update({"gemini_keys": [k for k in keys if k[-4:] != value]})
+        elif name == "add_notify":
+            target, known = notify.address(value), self.settings.get("notify_targets")
+            if target in known:
+                raise Refused(400, "Ten adres już jest dodany.")
+            self.settings.update({"notify_targets": [*known, target]})
+        elif name == "remove_notify":
+            self.settings.update({"notify_targets": [t for t in self.settings.get("notify_targets") if t[-4:] != value]})
         elif name in MODELS:
             self.settings.update({MODELS[name]: [value, *(m for m in gemini.DEFAULT_MODELS if m != value)] if value else []})
         else:
@@ -259,6 +272,15 @@ class App:
         self._nothing_going_on()  # okno wyboru mogło stać otwarte długo
         self.settings.update({"work_folder": str(folder)})
         self.places.work = folder
+
+    def try_notifications(self):
+        if not self.settings.get("notify_targets"):
+            raise Refused(400, "Najpierw dodaj adres z aplikacji ntfy albo Bark.")
+        try:
+            self.notifier.test()
+        except notify.Rejected as error:
+            raise Refused(502, str(error)) from error
+        return {}
 
     def show_code(self):
         """Nowy kod dla telefonu albo komputera. Od tej chwili program słucha też w sieci."""
@@ -314,6 +336,7 @@ POST = [
     (r"/api/links", lambda app, body: app.look_at_link(body)),
     (r"/api/downloads", lambda app, body: app.add_download(body)),
     (r"/api/downloads/(\d+)/(retry|remove|reveal)", lambda app, body, download, action: app.download_action(download, action)),
+    (r"/api/notify/test", lambda app, body: app.try_notifications()),
     (r"/api/devices/code", lambda app, body: app.show_code()),
     (r"/api/devices/(\d+)/remove", lambda app, body, device: app.remove_device(device)),
     (r"/api/guidelines", lambda app, body: app.new_guidelines(body)),

@@ -12,8 +12,10 @@ class Worker:
     `_failed` (co zrobić z błędem) i `_clean` (posprzątaj pliki). Wynik kroku od razu trafia do bazy.
     """
 
-    def __init__(self, area, stop_after=5):
+    def __init__(self, area, stop_after=5, tell=None):
+        """`tell(praca, tytuł, treść)` dostaje wiadomość, gdy praca się skończy albo zatrzyma."""
         self._area, self._stop_after = area, stop_after
+        self.tell = tell or (lambda job, title, text: None)
         self._lock, self._current, self._removed = threading.RLock(), None, set()
         self._wake, self._stopping, self._thread = threading.Event(), threading.Event(), None
 

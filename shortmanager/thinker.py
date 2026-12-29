@@ -19,8 +19,8 @@ FOR_THE_USER = (gemini.GeminiKeyError, guidelines.BadGuidelines, sources.BadLink
 
 
 class Thinker(Worker):
-    def __init__(self, settings, places, store, client=None, online=lambda: True, clock=time.time):
-        super().__init__("Reels", stop_after=2)
+    def __init__(self, settings, places, store, client=None, online=lambda: True, clock=time.time, tell=None):
+        super().__init__("Reels", stop_after=2, tell=tell)
         self.settings, self.places, self.store, self._online, self._clock = settings, places, store, online, clock
         self._client = client or gemini.Clients(settings)
 
@@ -90,6 +90,7 @@ class Thinker(Worker):
         else:
             self._say(job, "Oceniam pomysły według checklisty.")
             self.store.finish_idea_job(job["id"], ideas.review(client, rules, guidelines.checklist(rules), work["written"], work["writer"], topic, material))
+            self.tell(job, "Pomysły gotowe", topic or "Czekają w zakładce Reels.")
 
     def _find(self, job, work):
         """Artykuły do kolejnych pomysłów. Gdy Wikipedia długo milczy, pomysły powstają bez źródeł."""
@@ -135,3 +136,4 @@ class Thinker(Worker):
             self.store.update_idea_job(job["id"], status="error", message=message)
             self.store.log("Reels", "Pomysły nie powstały.", why=str(error)[:300], todo="Kliknij „Spróbuj ponownie” w zakładce Reels.",
                            details="".join(traceback.format_exception(error)))
+            self.tell(job, "Pomysły nie powstały", message)
