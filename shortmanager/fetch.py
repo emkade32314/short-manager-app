@@ -44,6 +44,11 @@ def _check_space(variant, kind, seconds, folder):
 
 def _download(platform, film, variant, folder, progress):
     done, totals = {}, {}
+    if len(variant.formats) > 1:
+        youtube.forget_sound(folder, "zrodlo", variant.formats[1])
+    elif not variant.lines:
+        for file in folder.glob("zrodlo.*"):
+            file.unlink()
 
     def hook(event):
         if event["status"] in ("downloading", "finished"):
@@ -59,7 +64,7 @@ def _download(platform, film, variant, folder, progress):
     found = [p for p in folder.iterdir() if p.stem == "zrodlo" and p.suffix not in (".part", ".ytdl")]
     if not found:
         raise youtube.DownloadFailed("Platforma nie oddała pliku.")
-    return found[0]
+    return max(found, key=lambda p: p.stat().st_mtime)
 
 
 def _convert(source, facts, kind, target, progress, stage):

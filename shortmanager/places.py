@@ -59,6 +59,11 @@ class Places:
         return self.work / "gotowe"
 
     @property
+    def downloads(self):
+        """Pliki z Downloadera, dopóki w Ustawieniach nie ma innego folderu."""
+        return self.work / "pobrane"
+
+    @property
     def disk_name(self):
         """Nazwa dysku z filmami, taka jak w Finderze."""
         return self.work.parts[2] if self.work.parts[1] == "Volumes" else "z filmami"
@@ -70,6 +75,6 @@ class Places:
         """Zakłada potrzebne foldery. Na odłączonym dysku nie zakłada niczego."""
         folders = [self.support, self.faces]
         if self.work_disk_ready():
-            folders += [self.films, self.tmp, self.ready]
+            folders += [self.films, self.tmp, self.ready, self.downloads]
         for folder in folders:
             folder.mkdir(parents=True, exist_ok=True)

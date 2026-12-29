@@ -1,4 +1,4 @@
-"""Stan programu w SQLite: filmy, rolki, pomysły i dziennik błędów. Przeżywa restart w dowolnym momencie."""
+"""Stan programu w SQLite: filmy, rolki, pomysły, pobrania i dziennik błędów. Przeżywa restart w dowolnym momencie."""
 import json
 import re
 import sqlite3
@@ -26,12 +26,17 @@ CREATE TABLE IF NOT EXISTS ideas (
     id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT, done INTEGER NOT NULL DEFAULT 0,
     removed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS downloads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL,
+    lines INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'queued', progress REAL NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
+    count INTEGER, files TEXT, attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL, created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, area TEXT NOT NULL, what TEXT NOT NULL,
     why TEXT NOT NULL, todo TEXT NOT NULL, details TEXT NOT NULL
 );
 """
-JSON_FIELDS = {"moments", "opening", "work", "body"}
+JSON_FIELDS = {"moments", "opening", "work", "body", "files"}
 SHORT_FIELDS = ("pair", "part", "title", "start_s", "end_s", "latest_start_s", "first_words", "why", "score")
 
 _SECRETS = [
@@ -157,6 +162,22 @@ class Store:
 
     def remove_idea(self, idea_id):
         self._run("UPDATE ideas SET removed = 1, body = NULL WHERE id = ?", (idea_id,))
+
+    def add_download(self, url, platform, title, kind, lines):
+        return self._run("INSERT INTO downloads (url, platform, title, kind, lines, created) VALUES (?, ?, ?, ?, ?, ?)",
+                         (url, platform, title, kind, lines, time.time())).lastrowid
+
+    def downloads(self):
+        return self._rows("SELECT * FROM downloads ORDER BY id")
+
+    def download(self, download_id):
+        return next(iter(self._rows("SELECT * FROM downloads WHERE id = ?", (download_id,))), None)
+
+    def update_download(self, download_id, **fields):
+        self._update("downloads", download_id, fields)
+
+    def remove_download(self, download_id):
+        self._run("DELETE FROM downloads WHERE id = ?", (download_id,))
 
     def log(self, area, what, why="", todo="", details=""):
         """Wpis w dzienniku: co robił program, co się stało, dlaczego i co z tym zrobić."""

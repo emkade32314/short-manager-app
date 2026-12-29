@@ -150,5 +150,7 @@ def test_real_download_takes_the_chosen_files(tmp_path, monkeypatch):
             (tmp_path / "zrodlo.f313.webm.part").write_bytes(b"x")
             (tmp_path / "zrodlo.mkv").write_bytes(b"film")
     monkeypatch.setattr(fetch.yt_dlp, "YoutubeDL", FakeYoutube)
+    (tmp_path / "zrodlo.f140.m4a.part").write_bytes("inny język".encode())
     out = fetch._download("YouTube", {"id": "x"}, Variant(2160, 25, ("313", "140"), True, 2000, 1), tmp_path, seen.append)
+    assert not (tmp_path / "zrodlo.f140.m4a.part").exists()
     assert out == tmp_path / "zrodlo.mkv" and asked["format"] == "313+140" and seen == [0.25, 0.5]

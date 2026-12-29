@@ -118,5 +118,17 @@ def test_downloads_exactly_the_track_it_chose(tmp_path, monkeypatch):
 
     monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", FakeYoutube)
     monkeypatch.setattr(youtube.media, "probe", lambda path: {"has_audio": True, "duration": 10.0})
+    # Zaczęty dźwięk z poprzedniego razu mógł być innym językiem pod tym samym numerem. Obraz jest zawsze ten sam.
+    for name in ("aaaaaaaaaaa.f140-1.m4a.part", "aaaaaaaaaaa.f140-1.m4a.ytdl", "aaaaaaaaaaa.f137.mp4.part"):
+        (tmp_path / name).write_bytes(b"x")
     youtube.download("https://youtu.be/aaaaaaaaaaa", tmp_path)
     assert asked == [False] and taken["language"] == "pl"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["aaaaaaaaaaa.f137.mp4.part", "aaaaaaaaaaa.mp4"]
+
+
+def test_technical_error_is_kept_out_of_the_message():
+    def broken():
+        raise youtube.yt_dlp.utils.DownloadError("ERROR: [Errno 54] Connection reset by peer")
+    with pytest.raises(youtube.DownloadFailed) as caught:
+        youtube.call(broken)
+    assert str(caught.value) == "Pobieranie się zerwało." and "Errno 54" in str(caught.value.__cause__)

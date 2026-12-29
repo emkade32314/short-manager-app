@@ -120,7 +120,13 @@ def call(work):
         for sign, meaning in PERMANENT:
             if sign in text.lower():
                 raise VideoUnavailable(meaning) from error
-        raise DownloadFailed(text[-600:]) from error
+        raise DownloadFailed("Pobieranie się zerwało.") from error
+
+
+def forget_sound(folder, stem, format_id):
+    """Zaczęty dźwięk pobiera się od nowa. YouTube numeruje ścieżki za każdym razem inaczej, więc dalszy ciąg mógłby być w innym języku."""
+    for file in Path(folder).glob(f"{stem}.f{format_id}.*"):
+        file.unlink()
 
 
 def inspect(url):
@@ -152,6 +158,7 @@ def download(url, dest_dir, progress=lambda done: None, tell=lambda **facts: Non
             progress(min(1.0, sum(done.values()) / (size or 1)))
 
     target = dest_dir / f"{info['id']}.mp4"
+    forget_sound(dest_dir, info["id"], audio["format_id"])
     chosen = options(format=f"{video['format_id']}+{audio['format_id']}", merge_output_format="mp4",
                      outtmpl=str(dest_dir / "%(id)s.%(ext)s"), progress_hooks=[hook], http_chunk_size=10 << 20)
     with yt_dlp.YoutubeDL(chosen) as ydl:

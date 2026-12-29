@@ -8,6 +8,7 @@ from pathlib import Path
 DEFAULTS = {
     "work_folder": "",    # filmy i pliki robocze
     "render_folder": "",
+    "downloads_folder": "",  # puste = „pobrane” na dysku z filmami
     "gemini_keys": [],
     "shorts_models": [],  # puste = kolejność domyślna z gemini.py
     "ideas_models": [],

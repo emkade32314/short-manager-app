@@ -4,7 +4,6 @@ Jeden wątek robi jeden krok naraz. Wynik każdego kroku od razu trafia do bazy,
 jest. Dlatego po restarcie albo odłączeniu dysku praca idzie dalej od ostatniego skończonego kroku.
 """
 import shutil
-import threading
 import time
 import traceback
 from pathlib import Path
@@ -39,8 +38,6 @@ class Pipeline(Worker):
     def __init__(self, places, settings, store, steps, clock=time.time):
         super().__init__("Shorts")
         self.places, self.settings, self.store, self.steps, self._clock = places, settings, store, steps, clock
-        self._lock = threading.RLock()
-        self._current, self._removed = None, set()
         self._next_delivery = 0
 
     # --- to, co wywołuje ekran -----------------------------------------------------------------------------------
@@ -95,12 +92,7 @@ class Pipeline(Worker):
 
     def remove(self, film_id):
         """Usuwa film z listy razem z pobranym plikiem. Rolki zapisane w folderze zostają."""
-        with self._lock:
-            self.store.remove_film(film_id)
-            if self._current == film_id:
-                self._removed.add(film_id)  # sprzątnie wątek, który przy nim pracuje
-            else:
-                self._clean(film_id)
+        self._forget(film_id, self.store.remove_film)
 
     def wake(self):
         self._next_delivery = 0
@@ -124,25 +116,11 @@ class Pipeline(Worker):
         self.places.ensure()
         if self._deliver_waiting():
             return True
-        with self._lock:
-            now = self._clock()
-            film = next((f for f in self.store.films() if f["status"] not in ("done", "error") and (f["retry_at"] or 0) <= now), None)
-            if not film:
-                return False
-            self._current = film["id"]
-        try:
-            self._advance(film)
-        except media.Cancelled:
-            pass
-        except Exception as error:
-            self._failed(film, error)
-        finally:
-            with self._lock:
-                self._current = None
-                if film["id"] in self._removed:
-                    self._removed.discard(film["id"])
-                    self._clean(film["id"])
-        return True
+        return super().tick()
+
+    def _next(self):
+        now = self._clock()
+        return next((f for f in self.store.films() if f["status"] not in ("done", "error") and (f["retry_at"] or 0) <= now), None)
 
     def _advance(self, film):
         analysed = (film["moments"] or {}).get("done")
@@ -162,20 +140,6 @@ class Pipeline(Worker):
     def _begin(self, film, status):
         self.store.update_film(film["id"], status=status, progress=0, message="", retry_at=None)
         return self._reporter(film["id"], lambda done: self.store.update_film(film["id"], progress=done))
-
-    def _reporter(self, film_id, save):
-        last = [-1.0]
-
-        def report(done):
-            self._still_wanted(film_id)
-            if done - last[0] >= 0.01:
-                last[0] = done
-                save(done)
-        return report
-
-    def _still_wanted(self, film_id):
-        if self._stopping.is_set() or film_id in self._removed:
-            raise media.Cancelled
 
     # --- kroki ---------------------------------------------------------------------------------------------------
 
