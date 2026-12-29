@@ -84,3 +84,39 @@ def test_size_is_estimated_when_youtube_does_not_give_it():
     assert youtube.stream_size({"filesize": 10}, 100) == 10
     assert youtube.stream_size({"tbr": 800}, 100) == 10_000_000
     assert youtube.stream_size({}, 100) == 0
+
+
+def test_downloads_exactly_the_track_it_chose(tmp_path, monkeypatch):
+    """YouTube numeruje ścieżki przy każdym pytaniu od nowa, więc drugie pytanie mogłoby podstawić dubbing."""
+    asked, taken = [], {}
+
+    class FakeYoutube:
+        def __init__(self, options):
+            self.options = options
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def extract_info(self, url, download):
+            asked.append(download)
+            languages = ("en", "pl") if len(asked) == 1 else ("pl", "en")
+            sound = [{"format_id": f"140-{n}", "vcodec": "none", "acodec": "mp4a", "language": lang, "abr": 128, "filesize": 10,
+                      "format_note": "Polish original" if lang == "pl" else "English - dubbed"} for n, lang in enumerate(languages)]
+            return {"id": "aaaaaaaaaaa", "title": "Film", "duration": 10,
+                    "formats": [{"format_id": "137", "vcodec": "avc1", "acodec": "none", "height": 1080, "width": 1920, "filesize": 10}, *sound]}
+
+        def sanitize_info(self, info, remove_private_keys=False):
+            return info
+
+        def process_ie_result(self, info, download):
+            audio = self.options["format"].split("+")[1]
+            taken.update(next(f for f in info["formats"] if f["format_id"] == audio))
+            (tmp_path / "aaaaaaaaaaa.mp4").write_bytes(b"film")
+
+    monkeypatch.setattr(youtube.yt_dlp, "YoutubeDL", FakeYoutube)
+    monkeypatch.setattr(youtube.media, "probe", lambda path: {"has_audio": True, "duration": 10.0})
+    youtube.download("https://youtu.be/aaaaaaaaaaa", tmp_path)
+    assert asked == [False] and taken["language"] == "pl"

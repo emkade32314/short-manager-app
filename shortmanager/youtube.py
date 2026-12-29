@@ -144,7 +144,8 @@ def download(url, dest_dir, progress=lambda done: None, tell=lambda **facts: Non
     options = _options(format=f"{video['format_id']}+{audio['format_id']}", merge_output_format="mp4",
                        outtmpl=str(dest_dir / "%(id)s.%(ext)s"), progress_hooks=[hook], http_chunk_size=10 << 20)
     with yt_dlp.YoutubeDL(options) as ydl:
-        _call(lambda: ydl.extract_info(url, download=True))
+        # Te same dane co przy wyborze: przy drugim pytaniu YouTube mógłby inaczej ponumerować ścieżki dźwiękowe.
+        _call(lambda: ydl.process_ie_result(ydl.sanitize_info(info, remove_private_keys=True), download=True))
     facts = media.probe(target)
     if not facts["has_audio"] or abs(facts["duration"] - (info.get("duration") or facts["duration"])) > 5:
         target.unlink()
