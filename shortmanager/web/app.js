@@ -14,6 +14,14 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** Wymienia zawartość listy. Kto stoi klawiaturą na przycisku, ten na nim zostaje. */
+function swap(box, ...content) {
+  const places = () => [...box.querySelectorAll("button, summary, a")];
+  const focused = places().indexOf(document.activeElement);
+  box.replaceChildren(...content);
+  if (focused >= 0) places()[focused]?.focus();
+}
+
 async function api(path, body) {
   const options = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   let response;
@@ -45,6 +53,7 @@ function openPage(name) {
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
   if (name === "settings") loadSettings();
   if (name === "reels") refreshIdeas();
+  if (name === "downloader") refreshDownloads();
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => openPage(b.dataset.page)));
 
@@ -129,12 +138,8 @@ function show(state) {
   shown = fresh;
   $("problems").replaceChildren(...state.problems.map((p) => el("div", { className: "problem" }, el("span", {}, p.text),
     p.settings ? el("button", { onclick: () => openPage("settings") }, "Ustawienia") : null)));
-  // Przebudowa listy nie może zabrać klawiatury komuś, kto stoi na przycisku.
-  const buttons = () => [...$("films").querySelectorAll("button, summary")];
-  const focused = buttons().indexOf(document.activeElement);
-  $("films").replaceChildren(...(state.films.length ? [...state.films].reverse().map(filmBlock)
+  swap($("films"), ...(state.films.length ? [...state.films].reverse().map(filmBlock)
     : [el("p", { className: "empty" }, "Wklej link, a gotowe rolki trafią do Twojego folderu.")]));
-  if (focused >= 0) buttons()[focused]?.focus();
 }
 
 async function refresh() {
@@ -264,10 +269,7 @@ function showIdeas({ jobs, ideas, guidelines }) {
     box.addEventListener("toggle", (e) => { if (e.target === box) openDone = box.open; });
     list.push(box);
   }
-  const places = () => [...$("ideas").querySelectorAll("summary, button, a")];
-  const focused = places().indexOf(document.activeElement);
-  $("ideas").replaceChildren(...(list.length || jobs.length ? list : [el("p", { className: "empty" }, "Kliknij „Wymyśl pomysły”. Dostaniesz listę nazw, a cały pomysł otworzy się po kliknięciu.")]));
-  if (focused >= 0) places()[focused]?.focus();
+  swap($("ideas"), ...(list.length || jobs.length ? list : [el("p", { className: "empty" }, "Kliknij „Wymyśl pomysły”. Dostaniesz listę nazw, a cały pomysł otworzy się po kliknięciu.")]));
 }
 
 async function refreshIdeas() {
@@ -292,6 +294,102 @@ $("think").addEventListener("submit", async (event) => {
   button.disabled = false;
   refreshIdeas();
 });
+
+/* --- Downloader --- */
+
+const KINDS = { mp4: "Film MP4", mp3: "Dźwięk MP3", m4a: "Dźwięk M4A", wav: "Dźwięk WAV" };
+const quality = (lines) => ({ 2160: "4K" })[lines] || `${lines}p`;
+const weight = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1).replace(".", ",")} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+let card = null, lookNumber = 0, shownDownloads = "";
+
+function showCard(found) {
+  card = found;
+  $("found").hidden = !found;
+  if (!found) return;
+  $("found-picture").hidden = !found.thumbnail;
+  $("found-picture").src = found.thumbnail;
+  $("found-title").textContent = found.title;
+  $("found-facts").textContent = [found.platform, found.author, found.duration && clock(found.duration), found.count > 1 && `filmy w poście: ${found.count}, pobiorą się wszystkie`].filter(Boolean).join(", ");
+  $("kind").replaceChildren(...Object.entries(KINDS).filter(([kind]) => (kind === "mp4" ? found.qualities.length : found.sound)).map(([kind, name]) => new Option(name, kind)));
+  $("quality").replaceChildren(...found.qualities.map((q) => new Option([quality(q.lines), q.smooth && "płynny obraz", q.size && `ok. ${weight(q.size)}`].filter(Boolean).join(", "), q.lines)));
+  $("quality").selectedIndex = Math.max(0, found.qualities.findIndex((q) => !q.converts));
+  explainChoice();
+}
+
+function explainChoice() {
+  const film = $("kind").value === "mp4", chosen = card.qualities[$("quality").selectedIndex];
+  $("quality-box").hidden = !film;
+  $("found-note").textContent = film && chosen.converts ? `Tej jakości nie ma w zwykłym MP4 (H.264), więc program zamieni ją po pobraniu. ${chosen.minutes ? `Potrwa to ok. ${chosen.minutes} min dłużej.` : "Potrwa to dłużej."}` : "";
+}
+$("kind").addEventListener("change", explainChoice);
+$("quality").addEventListener("change", explainChoice);
+
+$("address").addEventListener("paste", () => setTimeout(() => $("look").requestSubmit()));
+$("look").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = $("address").value.trim(), number = ++lookNumber;
+  showCard(null);
+  $("look-note").textContent = text ? "Sprawdzam, co to za film." : "";
+  if (!text) return;
+  try {
+    const found = await api("/api/links", { text });
+    if (number !== lookNumber) return;  // w polu jest już inny link
+    $("look-note").textContent = "";
+    showCard(found);
+  } catch (error) {
+    if (number === lookNumber) $("look-note").textContent = error.message;
+  }
+});
+$("found").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.submitter, kind = $("kind").value;
+  button.disabled = true;
+  try {
+    await api("/api/downloads", { url: card.url, kind, lines: kind === "mp4" ? Number($("quality").value) : 0 });
+    showCard(null);
+    $("address").value = "";
+  } catch (error) {
+    $("found-note").textContent = error.message;
+  }
+  button.disabled = false;
+  refreshDownloads();
+});
+
+function downloadTag(d) {
+  switch (d.status) {
+    case "downloading": return ["busy", d.progress ? `Pobiera się, ${percent(d.progress)}` : "Pobiera się"];
+    case "converting": return ["busy", `${d.kind === "mp4" ? "Zamienia na MP4" : "Zapisuje dźwięk"}, ${percent(d.progress)}`];
+    case "waiting": return ["wait", "Czeka"];
+    default: return TAGS[d.status];
+  }
+}
+
+function downloadRow(d) {
+  const [kind, label] = downloadTag(d), working = ["downloading", "converting"].includes(d.status), stuck = ["error", "waiting"].includes(d.status);
+  const later = d.status === "waiting" && d.retry_at > Date.now() / 1000 + 90 ? ` Następna próba o ${hour(d.retry_at)}.` : "";
+  const facts = [d.platform, d.kind === "mp4" ? `${KINDS.mp4} ${quality(d.lines)}` : KINDS[d.kind], d.count > 1 && `filmy: ${d.count}`].filter(Boolean).join(", ");
+  const go = (action) => (e) => act(e.target, `/api/downloads/${d.id}/${action}`, {}, "look-note", refreshDownloads);
+  return el("div", { className: "row reel" },
+    el("div", { className: "grow" }, el("b", { className: "short" }, d.title || d.url), el("span", { className: "quiet" }, facts),
+      d.message && el("div", { className: d.status === "error" ? "note bad" : "note" }, d.message + later),
+      working ? el("progress", { max: 1, value: d.progress, "aria-label": label }) : null),
+    el("span", { className: `tag ${kind}` }, label),
+    d.has_file ? el("button", { onclick: go("reveal") }, "Pokaż w folderze") : null,
+    stuck ? el("button", { onclick: go("retry") }, "Spróbuj ponownie") : null,
+    el("button", { className: "plain", onclick: go("remove"), title: d.has_file ? "Plik zostanie w folderze" : "" }, working ? "Przerwij" : "Usuń z listy"));
+}
+
+async function refreshDownloads() {
+  try {
+    const { downloads } = await api("/api/downloads"), fresh = JSON.stringify(downloads);
+    if (fresh === shownDownloads) return;
+    shownDownloads = fresh;
+    swap($("downloads"), ...(downloads.length ? [...downloads].reverse().map(downloadRow) : [el("p", { className: "empty" }, "Wklej link, a potem wybierz typ pliku i jakość.")]));
+  } catch (error) {
+    shownDownloads = "";
+    $("look-note").textContent = error.message;
+  }
+}
 
 /* --- okienka --- */
 
@@ -335,6 +433,7 @@ function confirmRemove(title, text, yes) {
 
 function showSettings(settings) {
   $("folder").textContent = settings.render_folder || "Nie wybrano";
+  $("downloads-folder").textContent = settings.downloads_folder;
   $("keys").replaceChildren(...settings.gemini_keys.tails.map((tail) => el("div", { className: "row" },
     el("span", { className: "grow" }, `Klucz kończący się na ${tail}`),
     el("button", { className: "plain", onclick: () => save({ remove_gemini_key: tail }, "key-note") }, "Usuń klucz"))));
@@ -411,16 +510,16 @@ $("add-key").addEventListener("submit", async (event) => {
   if (await save({ add_gemini_key: $("key").value }, "key-note")) $("key").value = "";
 });
 for (const id of MODELS) $(id).addEventListener("change", () => save({ [id]: $(id).value }, "key-note"));
-$("choose-folder").addEventListener("click", async (event) => {
-  event.target.disabled = true;
+document.querySelectorAll("[data-folder]").forEach((button) => button.addEventListener("click", async () => {
+  button.disabled = true;
   try {
-    showSettings(await api("/api/settings/choose-folder", {}));
+    showSettings(await api("/api/settings/choose-folder", { which: button.dataset.folder }));
     refresh();
   } catch (error) {
     $("key-note").textContent = error.message;
   }
-  event.target.disabled = false;
-});
+  button.disabled = false;
+}));
 
 openPage(["reels", "downloader", "settings"].find((p) => `#${p}` === location.hash) || "shorts");
 refresh();
@@ -428,4 +527,5 @@ setInterval(() => {
   if (document.hidden) return;
   refresh();
   if (!$("reels").hidden) refreshIdeas();
+  if (!$("downloader").hidden) refreshDownloads();
 }, 1500);

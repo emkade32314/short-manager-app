@@ -53,6 +53,17 @@ b { font-weight: 500; }
 .problem span { flex: 1; }
 .problem button { background: none; border-color: currentColor; }
 
+#found { display: flex; gap: 16px; align-items: flex-start; margin-top: 18px; }
+#found img { width: 168px; max-height: 220px; object-fit: contain; border-radius: 8px; background: var(--chosen); }
+#found h2 { margin: 0; font-size: 16px; font-weight: 500; }
+#found h2, .grow > .short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.choices { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 14px; }
+.choices label { display: grid; gap: 4px; font-size: 13px; color: var(--quiet); }
+.choices select { font-size: 14px; color: var(--text); }
+#downloads { margin-top: 18px; }
+#downloads .row:first-child { border-top: 0; }
+#found:not([hidden]) + #downloads .empty { display: none; }
+
 .film { margin-top: 22px; }
 .film > header { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 12px; }
 .film h2 { margin: 0; font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
@@ -104,6 +115,10 @@ dialog .buttons { justify-content: flex-end; margin-top: 6px; }
   .disk { width: 100%; margin: 0; }
   .reel, .film > header { flex-wrap: wrap; }
   .reel .grow, .film > header .grow { flex-basis: 100%; }
+  #found { flex-direction: column; }
+  #look { flex-wrap: wrap; }
+  #look input { flex-basis: 100%; }
+  .choices, .choices label { width: 100%; }
   button, input, select, textarea { min-height: 40px; }
   input, select, textarea { font-size: 16px; }  /* mniejsze litery powiększają stronę na iPhonie */
 }

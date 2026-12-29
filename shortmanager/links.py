@@ -227,8 +227,15 @@ def pick(found, lines):
 
 
 def sound(platform, film):
-    """Skąd wziąć sam dźwięk: osobna ścieżka albo najmniejszy film, który go ma."""
-    if track := _track(platform, film["formats"]):
-        return Variant(0, 0, (track["format_id"],), False, youtube.stream_size(track, film.get("duration")), 0)
+    """Skąd wziąć sam dźwięk: osobna ścieżka albo film, który go ma. Osobna ścieżka na TikToku to tylko podłożona muzyka."""
+    track = _track(platform, film["formats"])
+    if track and platform != "TikTok":
+        return _only_sound(track, film)
     voiced = [f for f in _pictures(platform, film["formats"], None) if _voiced(f)]
-    return _variant(min(voiced, key=lambda f: f["width"] * f["height"]), None, film.get("duration")) if voiced else None
+    if voiced:
+        return _variant(max(voiced, key=lambda f: f.get("tbr") or 0), None, film.get("duration"))
+    return _only_sound(track, film) if track else None
+
+
+def _only_sound(track, film):
+    return Variant(0, 0, (track["format_id"],), False, youtube.stream_size(track, film.get("duration")), 0)

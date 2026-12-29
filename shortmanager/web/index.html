@@ -37,12 +37,36 @@
       <div id="jobs" role="status"></div>
       <div id="ideas"></div>
     </section>
-    <section id="downloader" hidden><p class="quiet">Pobieranie z YouTube, TikToka, Instagrama i Facebooka pojawi się tu w następnej części prac.</p></section>
+    <section id="downloader" hidden>
+      <form class="bar" id="look">
+        <input id="address" autocomplete="off" spellcheck="false" aria-label="Link do filmu" placeholder="Link z YouTube, TikToka, Instagrama lub Facebooka">
+        <button class="main">Sprawdź</button>
+      </form>
+      <p class="note" id="look-note" role="status"></p>
+      <form id="found" hidden>
+        <img id="found-picture" alt="">
+        <div class="grow">
+          <h2 id="found-title"></h2>
+          <span class="quiet" id="found-facts"></span>
+          <div class="choices">
+            <label>Typ pliku<select id="kind"></select></label>
+            <label id="quality-box">Jakość<select id="quality"></select></label>
+            <button class="main">Pobierz</button>
+          </div>
+          <p class="note" id="found-note" role="status"></p>
+        </div>
+      </form>
+      <div id="downloads"></div>
+    </section>
 
     <section id="settings" hidden>
       <div class="row">
         <div class="grow"><b>Folder na gotowe rolki</b><span class="quiet" id="folder"></span></div>
-        <button id="choose-folder">Zmień</button>
+        <button data-folder="render_folder" aria-label="Zmień folder na gotowe rolki">Zmień</button>
+      </div>
+      <div class="row">
+        <div class="grow"><b>Folder na pobrane pliki</b><span class="quiet" id="downloads-folder"></span></div>
+        <button data-folder="downloads_folder" aria-label="Zmień folder na pobrane pliki">Zmień</button>
       </div>
       <div class="row top">
         <div class="grow">

@@ -133,7 +133,14 @@ def test_really_silent_film_can_still_be_downloaded():
 
 def test_sound_comes_from_a_whole_film_when_there_is_no_separate_track():
     formats = [picture("sd", 360, 640, "h264", 300, "aac"), picture("hd", 720, 1280, "h264", 900, "aac")]
-    assert links.sound("Facebook", film(formats)).formats == ("sd",)
+    assert links.sound("Facebook", film(formats)).formats == ("hd",)
+
+
+def test_tiktok_sound_is_the_sound_of_the_film_and_not_its_music():
+    """Osobna ścieżka na TikToku to podłożona piosenka, często innej długości niż film."""
+    formats = [track("audio", codec="aac"), picture("h264-0", 576, 1024, "h264", 293, "aac"), picture("h264-1", 576, 1024, "h264", 800, "aac")]
+    assert links.sound("TikTok", film(formats)).formats == ("h264-1",)
+    assert links.sound("TikTok", film(formats[:1])).formats == ("audio",)  # pokaz zdjęć ma tylko muzykę
 
 
 def test_chosen_quality_that_disappeared_becomes_the_nearest_lower():
