@@ -8,6 +8,7 @@ from . import VERSION, devices, gemini, guidelines, ideas, network, notify, phot
 from .door import Door
 from .pipeline import pieces_length
 from .places import Places
+from .settings import SPEECH
 
 MODELS = {"model": "shorts_models", "ideas_model": "ideas_models"}
 FILM_FIELDS = ("id", "url", "title", "duration", "status", "progress", "message", "retry_at")
@@ -76,7 +77,7 @@ class App:
         return {"render_folder": view["render_folder"], "downloads_folder": view["downloads_folder"] or str(self.places.downloads),
                 "work_folder": str(self.places.work), "gemini_keys": view["gemini_keys"], "guidelines": self._guidelines(), "faces": photos.names(self.places.faces),
                 "notify": [{"place": notify.place(target), "tail": target[-4:]} for target in self.settings.get("notify_targets")],
-                **{name: next(iter(view[key]), "") for name, key in MODELS.items()}}
+                **{name: view[name] for name in SPEECH}, **{name: next(iter(view[key]), "") for name, key in MODELS.items()}}
 
     def _guidelines(self):
         try:
@@ -238,6 +239,8 @@ class App:
             self.settings.update({"notify_targets": [*known, target]})
         elif name == "remove_notify":
             self.settings.update({"notify_targets": [t for t in self.settings.get("notify_targets") if t[-4:] != value]})
+        elif name in SPEECH and value in ("", "1"):
+            self.settings.update({name: bool(value)})
         elif name in MODELS:
             self.settings.update({MODELS[name]: [value, *(m for m in gemini.DEFAULT_MODELS if m != value)] if value else []})
         else:

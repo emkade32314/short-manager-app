@@ -18,9 +18,10 @@ def test_report_has_what_is_needed_and_nothing_private(w):  # noqa: F811
     w.film_with_reel(status="error", message="Coś nie wyszło", file="/Volumes/Tajny Dysk/rolki/TYTUŁ.mp4")
     w.settings.update({"notify_targets": ["https://ntfy.sh/moj-tajny-temat"], "render_folder": "/Volumes/Tajny Dysk/rolki"})
     w.store.log("Shorts", "Render padł", why="bo tak", details=f'klucz {KEY}\n  File "/Volumes/Tajny Dysk/program/pipeline.py", line 5\n/Users/ktos/x ktos@example.com')
+    w.settings.update({"captions": True, "mute_curses": True})
     status, report = w.get("/api/report")
     assert status == 200
-    for word in ("1.0.0", "macOS", "Film", "Coś nie wyszło", "Render padł", "bo tak", "pipeline.py", "line 5"):
+    for word in ("1.0.0", "Włączone: napisy, wyciszanie przekleństw", "macOS", "Film", "Coś nie wyszło", "Render padł", "bo tak", "pipeline.py", "line 5"):
         assert word in report, word
     for secret in (KEY, KEY[-4:], "Tajny Dysk", "/Volumes", "/Users", "ktos", "example.com", "moj-tajny-temat", str(w.places.work)):
         assert secret not in report, secret

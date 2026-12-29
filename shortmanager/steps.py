@@ -3,7 +3,7 @@ import shutil
 import socket
 from contextlib import contextmanager
 
-from . import faces, gemini, layout, media, moments, render, template, youtube
+from . import cut, faces, gemini, layout, media, moments, render, speech, template, youtube
 
 
 class Steps:
@@ -43,17 +43,36 @@ class Steps:
                                     visible=look.source_crop)
             return finder.find_all(shorts, progress)
 
+    def words(self, film, shorts):
+        """Dla każdej rolki słowa każdego jej kawałka. Jedno zapytanie na cały film."""
+        parts = [cut.pieces(short["opening"]) for short in shorts]
+        with self._workspace(film) as folder:
+            heard = iter(speech.listen(self._client(gemini.TRANSCRIBE_MODELS), film["file"], [span for spans in parts for span in spans], folder))
+        return [[next(heard) for _ in spans] for spans in parts]
+
+    def _cut(self, film, short, fps):
+        """Rozkład rolki według przełączników z Ustawień."""
+        opening, words = short["opening"], short["speech"]
+        if words is None:
+            return cut.plan(opening)
+        start, length = cut.pieces(opening)[-1]
+        quiet = cut.pauses(media.levels(film["file"], start, length), start) if self.settings.get("cut_silence") else ()
+        return cut.plan(opening, words, quiet, fps, captions=self.settings.get("captions"), curses=self.settings.get("mute_curses"))
+
     def missing(self):
         if not self.places.template.exists():
             return ["szablon MOGRT"]
         return template.missing(template.Template(self.places.template))
 
     def render(self, film, short, out, progress):
+        """Gotowy, sprawdzony plik. Zwraca jego długość w sekundach."""
+        facts = media.probe(film["file"])
+        what = self._cut(film, short, facts["fps"])
         with self._workspace(film) as folder:
             picture = template.render(template.Template(self.places.template), short["title"], folder, self.places.support / "szablon-wzor.json")
             progress(0.2)
-            render.compose(film["file"], short["opening"], picture, out, lambda done: progress(0.2 + 0.8 * done))
-            render.check(out, film["file"], short["opening"])
-            facts = media.probe(film["file"])
+            render.compose(film["file"], what, picture, out, lambda done: progress(0.2 + 0.8 * done))
+            render.check(out, film["file"], what)
             if not faces.opens_with_face(out, layout.layout_for(facts["width"], facts["height"]).reel_crop, folder / "kontrola"):
                 raise render.BadReel("Na początku gotowej rolki nie widać twarzy.")
+        return what.length

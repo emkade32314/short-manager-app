@@ -15,7 +15,11 @@ DEFAULTS = {
     "shorts_models": [],  # puste = kolejność domyślna z gemini.py
     "ideas_models": [],
     "notify_targets": [],  # adresy ntfy i Bark
+    "captions": False,     # napisy na shortach
+    "cut_silence": False,
+    "mute_curses": False,
 }
+SPEECH = ("captions", "cut_silence", "mute_curses")  # do każdego z nich potrzebne są słowa z rolki
 SECRETS = {"gemini_keys", "notify_targets"}
 IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
 

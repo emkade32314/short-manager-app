@@ -414,3 +414,12 @@ def test_folder_for_films_must_be_writable(w, places, tmp_path):
     w.picked = str(locked)
     status, answer = w.post("/api/settings/choose-folder", {"which": "work_folder"})
     assert status == 400 and "zapis" in answer["error"] and w.settings.get("work_folder") == "" and places.films.is_dir()
+
+
+def test_switches_for_shorts(w):
+    names = ("captions", "cut_silence", "mute_curses")
+    assert [w.get("/api/settings")[1][name] for name in names] == [False] * 3
+    for name in names:
+        assert w.post("/api/settings", {name: "1"})[1][name] is True and w.settings.get(name) is True
+    assert w.post("/api/settings", {"captions": ""})[1]["captions"] is False and w.settings.get("cut_silence") is True
+    assert w.post("/api/settings", {"captions": "może"})[0] == 400 and w.settings.get("captions") is False

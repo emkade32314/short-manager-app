@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS journal (
     why TEXT NOT NULL, todo TEXT NOT NULL, details TEXT NOT NULL
 );
 """
-JSON_FIELDS = {"moments", "opening", "work", "body", "files"}
+ADDED = {"shorts": {"speech": "TEXT", "length": "REAL"}}  # kolumny dopisywane także do bazy sprzed ich dodania
+JSON_FIELDS = {"moments", "opening", "speech", "work", "body", "files"}
 SHORT_FIELDS = ("pair", "part", "title", "start_s", "end_s", "latest_start_s", "first_words", "why", "score")
 
 _SECRETS = [
@@ -73,6 +74,10 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(SCHEMA)
+        for table, columns in ADDED.items():
+            known = {row["name"] for row in self._db.execute(f"PRAGMA table_info({table})")}
+            for name in columns.keys() - known:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {columns[name]}")
 
     def _run(self, sql, args=()):
         with self._lock:

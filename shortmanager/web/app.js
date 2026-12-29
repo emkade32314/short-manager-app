@@ -109,6 +109,7 @@ function filmLine(film) {
     case "downloading": return `Pobieranie, ${percent(film.progress)}`;
     case "analyzing": return `Gemini ogląda film, ${percent(film.progress)}`;
     case "faces": return `Szukanie twarzy Pateca na początek, ${percent(film.progress)}`;
+    case "listening": return "Gemini spisuje, co kto mówi";
     case "rendering": return `Render ${Math.min(reels.length, reels.length - count("queued"))} z ${reels.length}`;
     case "waiting": return film.message + (film.retry_at > Date.now() / 1000 + 30 ? ` Następna próba o ${hour(film.retry_at)}.` : "");
     case "error": return film.message;
@@ -466,7 +467,7 @@ function confirmRemove(title, text, yes, word = "Usuń") {
 
 /* --- Ustawienia --- */
 
-const MODELS = ["model", "ideas_model"], FOLDERS = ["render_folder", "downloads_folder", "work_folder"];
+const MODELS = ["model", "ideas_model"], SWITCHES = ["captions", "cut_silence", "mute_curses"], FOLDERS = ["render_folder", "downloads_folder", "work_folder"];
 const day = (at) => new Date(at * 1000).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" });
 
 const listRow = (text, button, label, onclick) => el("div", { className: "row" }, el("span", { className: "grow" }, text), el("button", { className: "plain", "aria-label": label, onclick }, button));
@@ -483,6 +484,7 @@ function showSettings(settings) {
   $("old-guidelines").hidden = !previous;
   showFaces(settings.faces);
   for (const id of MODELS) chooseModel(id, settings[id]);
+  for (const id of SWITCHES) $(id).checked = settings[id];
 }
 
 function chooseModel(id, name) {
@@ -527,6 +529,11 @@ $("add-key").addEventListener("submit", async (event) => {
   if (await change("key-note", "/api/settings", { add_gemini_key: $("key").value })) $("key").value = "";
 });
 for (const id of MODELS) $(id).addEventListener("change", () => change("key-note", "/api/settings", { [id]: $(id).value }));
+
+for (const id of SWITCHES) $(id).addEventListener("change", async () => {
+  const wanted = $(id).checked;
+  if (!await change("switches-note", "/api/settings", { [id]: wanted ? "1" : "" })) $(id).checked = !wanted;
+});
 
 /* zdjęcia, szablon, wytyczne */
 

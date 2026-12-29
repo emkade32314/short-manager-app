@@ -21,6 +21,8 @@ def _state(app):
     yield f"Dysk z filmami: {f'podłączony, wolne {shutil.disk_usage(places.work).free / 1e9:.0f} GB' if ready else 'odłączony'}"
     yield f"Folder na rolki: {'nie wybrany' if not folder else 'dostępny' if folder_ready(folder) else 'niedostępny'}"
     yield f"Szablon: {'jest' if look['title'] else 'nie ma'}, brakuje: {', '.join(look['missing']) or 'niczego'}"
+    names = {"captions": "napisy", "cut_silence": "wycinanie ciszy", "mute_curses": "wyciszanie przekleństw"}
+    yield f"Włączone: {', '.join(name for key, name in names.items() if settings.get(key)) or 'nic'}"
     counts = {"Klucze Gemini": settings.get("gemini_keys"), "Zdjęcia": app.view_settings()["faces"], "Urządzenia": app.devices.all(),
               "Adresy powiadomień": settings.get("notify_targets")}
     yield ", ".join(f"{name}: {len(found)}" for name, found in counts.items())

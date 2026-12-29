@@ -9,13 +9,14 @@ import traceback
 from collections import Counter
 from pathlib import Path
 
-from . import delivery, faces, gemini, media, moments, render, titles, youtube
+from . import cut, delivery, faces, gemini, media, moments, render, titles, youtube
+from .settings import SPEECH
 from .worker import Worker
 
 ATTEMPTS = 3
 FOLDER_EVERY = 60  # co ile sekund sprawdzać, czy folder na rolki wrócił
 NO_PATEC = "Nie ma pewnego ujęcia Pateca na początek."
-ACTIVE = ("downloading", "analyzing", "faces", "rendering")
+ACTIVE = ("downloading", "analyzing", "faces", "listening", "rendering")
 
 # Błędy, których ponowienie nie naprawi, i co ma z nimi zrobić człowiek.
 FOR_THE_USER = {
@@ -27,8 +28,8 @@ FOR_THE_USER = {
 
 
 def pieces_length(short):
-    """Ile sekund potrwa rolka, razem ze wstawką na początku."""
-    return round(sum(length for _, length in render.pieces(short["opening"] or {**short, "hook": None})))
+    """Ile sekund trwa rolka, razem ze wstawką na początku. Gotowa może być krótsza o wyciętą ciszę."""
+    return round(short["length"] or sum(length for _, length in cut.pieces(short["opening"] or {**short, "hook": None})))
 
 
 class Missing(Exception):
@@ -142,6 +143,8 @@ class Pipeline(Worker):
             self._find_moments(film)
         elif unopened := [s for s in queued if not s["opening"]]:
             self._find_openings(film, unopened)
+        elif any(map(self.settings.get, SPEECH)) and (unheard := [s for s in queued if s["speech"] is None]):
+            self._listen(film, unheard)
         else:
             self._render(film, queued[0])
 
@@ -185,10 +188,19 @@ class Pipeline(Worker):
         broken_pairs = {s["pair"] for s, opening in zip(shorts, found) if s["pair"] and not opening}
         for short, opening in zip(shorts, found):
             if opening and short["pair"] not in broken_pairs:
-                self.store.update_short(short["id"], opening=opening)
+                self.store.update_short(short["id"], opening=opening, speech=None, length=None)
             else:
                 reason = "Druga część tej historii nie ma pewnego ujęcia Pateca na początek." if opening else NO_PATEC
                 self.store.update_short(short["id"], status="rejected", message=reason)
+        self.store.update_film(film["id"], attempts=0)
+
+    def _listen(self, film, shorts):
+        """Słowa z rolek: do napisów, do wyciszania i żeby przy wycinaniu ciszy nie zniknęła cicha mowa."""
+        self._begin(film, "listening")
+        heard = self.steps.words(film, shorts)
+        self._still_wanted(film["id"])
+        for short, words in zip(shorts, heard):
+            self.store.update_short(short["id"], speech=words)
         self.store.update_film(film["id"], attempts=0)
 
     def _render(self, film, short):
@@ -198,7 +210,7 @@ class Pipeline(Worker):
         self.store.update_short(short["id"], status="rendering", progress=0, message="")
         report = self._reporter(film["id"], lambda done: self.store.update_short(short["id"], progress=done))
         try:
-            self.steps.render(film, short, self._ready(short), report)
+            length = self.steps.render(film, short, self._ready(short), report)
             self._still_wanted(film["id"])
         except Exception as error:
             if isinstance(error, media.Cancelled) or not self.places.work_disk_ready():
@@ -206,11 +218,11 @@ class Pipeline(Worker):
                 raise
             self.store.update_short(short["id"], status="error", message=str(error)[:300] or "Nieoczekiwany błąd.")
             if isinstance(error, render.BadReel):
-                self.store.update_short(short["id"], opening=None)  # ponowna próba poszuka innego początku
+                self.store.update_short(short["id"], opening=None, speech=None)  # ponowna próba poszuka innego początku
             self.store.log("Shorts", f"Rolka „{short['title']}” się nie wyrenderowała.", why=str(error)[:300],
                            todo="Kliknij „Spróbuj ponownie” przy filmie.", details=traceback.format_exc())
             return
-        self.store.update_short(short["id"], status="waiting_folder", progress=1)
+        self.store.update_short(short["id"], status="waiting_folder", progress=1, length=length)
         self._deliver(short)
 
     # --- zapis do folderu ----------------------------------------------------------------------------------------
@@ -276,7 +288,9 @@ class Pipeline(Worker):
         elif isinstance(error, (youtube.DownloadFailed, gemini.GeminiError)) and attempts < ATTEMPTS:
             self._wait(film, 30 * 4 ** film["attempts"], f"{error} Spróbuję jeszcze raz.", attempts=attempts)
         elif isinstance(error, (youtube.DownloadFailed, gemini.GeminiError)):
-            self._give_up(film, str(error), "Kliknij „Spróbuj ponownie” za jakiś czas.")
+            listening = (self.store.film(film["id"]) or film)["status"] == "listening"
+            self._give_up(film, str(error), "Kliknij „Spróbuj ponownie” za jakiś czas" +
+                          (" albo wyłącz w Ustawieniach napisy, ciszę i przekleństwa." if listening else "."))
         else:
             self._give_up(film, "Nieoczekiwany błąd. Szczegóły są w dzienniku.", "Kliknij „Spróbuj ponownie”.")
 

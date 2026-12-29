@@ -119,6 +119,19 @@
           <button id="new-template" aria-label="Wybierz plik z szablonem">Wybierz plik</button>
           <input type="file" id="template-file" accept=".mogrt" hidden>
         </div>
+        <div class="row">
+          <div class="grow"><b><label for="captions">Napisy na shortach</label></b><span class="quiet">Pod filmem widać, co kto mówi.</span></div>
+          <input type="checkbox" role="switch" id="captions">
+        </div>
+        <div class="row">
+          <div class="grow"><b><label for="cut_silence">Wycinanie ciszy</label></b><span class="quiet">Znikają przerwy w mówieniu dłuższe niż pół sekundy.</span></div>
+          <input type="checkbox" role="switch" id="cut_silence">
+        </div>
+        <div class="row">
+          <div class="grow"><b><label for="mute_curses">Wyciszanie przekleństw</label></b><span class="quiet">Zamiast słowa jest chwila ciszy.</span>
+            <p class="note">Zmiana tych trzech działa od następnej renderowanej rolki.</p><p class="note bad" id="switches-note" role="alert"></p></div>
+          <input type="checkbox" role="switch" id="mute_curses">
+        </div>
         <div class="row reel">
           <div class="grow"><b>Wytyczne do reelsów</b><span class="quiet" id="guidelines"></span><p class="note bad" id="guidelines-note" role="alert"></p></div>
           <button class="plain" id="old-guidelines">Przywróć poprzednie</button>

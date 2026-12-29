@@ -99,3 +99,19 @@ def test_journal_never_keeps_secrets(store):
 
 def test_scrub_plain_text_untouched():
     assert scrub("Zwykłe zdanie: 12:30, 50%") == "Zwykłe zdanie: 12:30, 50%"
+
+
+def test_older_state_file_gets_new_columns_and_keeps_its_data(tmp_path):
+    import sqlite3
+
+    from shortmanager.store import Store
+    file = tmp_path / "stan.db"
+    old = Store(file)
+    old.add_film("aaaaaaaaaaa", "https://youtu.be/aaaaaaaaaaa")
+    old.add_shorts("aaaaaaaaaaa", [{"title": "STARA", "start_s": 1, "end_s": 40}])
+    for column in ("speech", "length"):
+        old._run(f"ALTER TABLE shorts DROP COLUMN {column}")
+    assert "speech" not in [row[1] for row in sqlite3.connect(file).execute("PRAGMA table_info(shorts)")]
+    for _ in range(2):  # drugi start niczego nie psuje
+        short = Store(file).shorts("aaaaaaaaaaa")[0]
+        assert short["title"] == "STARA" and short["speech"] is None and short["length"] is None

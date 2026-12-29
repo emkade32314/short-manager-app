@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from shortmanager import faces, gemini, media, moments, places as places_module, render, template, youtube
-from shortmanager.pipeline import Pipeline
+from shortmanager.pipeline import Pipeline, pieces_length
 from shortmanager.places import Places
 from shortmanager.settings import Settings
 from shortmanager.store import Store
@@ -25,6 +25,7 @@ class Steps:
         self.places, self.calls, self.fail, self.net = places, [], {}, True
         self.found = [moment(10, "PIERWSZA"), moment(100, "DRUGA"), moment(200, "TRZECIA")]
         self.no_opening = set()
+        self.length = 40.0
         self.during = lambda step: None
 
     def _call(self, step, what):
@@ -53,6 +54,10 @@ class Steps:
         self._call("openings", len(shorts))
         return [None if s["title"] in self.no_opening else {"kind": "natural", "start_s": s["start_s"], "end_s": s["end_s"], "hook": None} for s in shorts]
 
+    def words(self, film, shorts):
+        self._call("words", [s["title"] for s in shorts])
+        return [[[[s["start_s"], s["start_s"] + 1, s["title"]]]] for s in shorts]
+
     def missing(self):
         self._call("missing", None)
         return []
@@ -61,6 +66,7 @@ class Steps:
         self._call("render", short["title"])
         progress(0.5)
         Path(out).write_bytes(short["title"].encode())
+        return self.length
 
     def count(self, step):
         return sum(1 for name, _ in self.calls if name == step)
@@ -391,3 +397,75 @@ def test_film_that_stopped_is_announced(w):
     w.p.add(URL)
     w.run()
     assert len(told) == 1 and told[0][0] == "Film się zatrzymał" and "prywatny" in told[0][1]
+
+
+# --- napisy, cisza i przekleństwa ---
+
+def test_words_are_not_collected_when_everything_is_off(w):
+    w.p.add(URL)
+    w.run()
+    assert w.steps.count("words") == 0 and w.film["status"] == "done"
+
+
+@pytest.mark.parametrize("name", ["captions", "cut_silence", "mute_curses"])
+def test_words_are_collected_once_for_the_whole_film(w, name):
+    w.settings.update({name: True})
+    w.p.add(URL)
+    w.run()
+    assert [what for step, what in w.steps.calls if step == "words"] == [["PIERWSZA", "DRUGA", "TRZECIA"]]
+    assert w.shorts()["DRUGA"]["speech"] == [[[100, 101, "DRUGA"]]]
+    order = [step for step, _ in w.steps.calls if step in ("openings", "words", "render")]
+    assert order == ["openings", "words", "render", "render", "render"] and w.film["status"] == "done"
+
+
+def test_limit_on_words_waits_and_keeps_the_openings(w):
+    w.settings.update({"captions": True})
+    w.steps.fail["words"] = [gemini.GeminiBusy(retry_after=3600)]
+    seen = []
+    w.steps.during = lambda step: seen.append((step, w.film["status"]))
+    w.p.add(URL)
+    w.run()
+    assert w.film["status"] == "waiting" and ("words", "listening") in seen
+    w.now = 4601
+    w.run()
+    assert w.film["status"] == "done" and w.steps.count("openings") == 1 and not w.store.journal()
+
+
+def test_when_words_never_come_the_way_out_is_named(w):
+    w.settings.update({"captions": True})
+    w.steps.fail["words"] = [gemini.GeminiError("Modelu nie ma.")] * 3
+    w.p.add(URL)
+    for _ in range(3):
+        w.run()
+        w.now += 10000
+    assert w.film["status"] == "error" and "wyłącz" in w.store.journal()[0]["todo"]
+
+
+def test_reel_made_earlier_gets_words_when_it_is_rendered_again(w):
+    w.p.add(URL)
+    w.run()
+    w.settings.update({"captions": True})
+    w.p.retitle(w.shorts()["DRUGA"]["id"], "NOWA")
+    w.run()
+    assert [what for step, what in w.steps.calls if step == "words"] == [["NOWA"]]
+
+
+def test_new_opening_needs_new_words(w):
+    w.settings.update({"captions": True})
+    w.steps.fail["render"] = [render.BadReel("Na początku gotowej rolki nie widać twarzy.")]
+    w.p.add(URL)
+    w.run()
+    assert w.shorts()["PIERWSZA"]["speech"] is None
+    w.p.retry("aaaaaaaaaaa")
+    w.run()
+    assert w.shorts()["PIERWSZA"]["status"] == "done" and w.steps.calls.count(("words", ["PIERWSZA"])) == 1
+
+
+def test_list_shows_how_long_the_finished_reel_is(w):
+    w.steps.length = 33.4
+    w.p.add(URL)
+    while w.steps.count("openings") == 0:
+        w.p.tick()
+    assert pieces_length(w.shorts()["DRUGA"]) == 40
+    w.run()
+    assert pieces_length(w.shorts()["DRUGA"]) == 33
