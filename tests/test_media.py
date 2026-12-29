@@ -16,7 +16,7 @@ def test_probe(clip):
     info = media.probe(clip)
     assert (info["width"], info["height"], info["fps"], info["has_audio"]) == (640, 360, 25.0, True)
     assert info["duration"] == pytest.approx(4, abs=0.1)
-    assert info["video_codec"] == "h264"
+    assert info["video_codec"] == "h264" and info["bitrate"] == pytest.approx(clip.stat().st_size * 8 / 1000 / 4, rel=0.1)
 
 
 def test_frames_at_given_seconds(clip, tmp_path):

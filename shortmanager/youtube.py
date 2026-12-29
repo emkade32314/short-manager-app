@@ -10,6 +10,7 @@ from . import media
 
 HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 NOT_ORIGINAL = re.compile(r"dubb|descriptive|lektor|audiodeskrypc", re.I)
+LOGIN = "Ten post wymaga zalogowania albo już go nie ma. Program pobiera tylko to, co widać bez konta."
 PERMANENT = [
     ("private video", "Film jest prywatny."),
     ("members-only", "Film jest tylko dla wspierających kanał."),
@@ -18,6 +19,14 @@ PERMANENT = [
     ("video unavailable", "Film jest niedostępny."),
     ("not available in your country", "Film jest zablokowany w Polsce."),
     ("confirm your age", "Film ma ograniczenie wiekowe i wymaga zalogowania."),
+    ("without being logged-in", LOGIN),
+    ("login required", LOGIN),
+    ("registered users", LOGIN),
+    ("log in for access", LOGIN),
+    ("blocked from accessing", "TikTok nie pokazuje tego filmu. Jest usunięty, prywatny albo niedostępny w Polsce."),
+    ("unsupported url", "Pod tym linkiem nie ma filmu."),
+    ("no suitable extractor", "Pod tym linkiem nie ma filmu."),
+    ("no video in this post", "W tym poście nie ma filmu."),
 ]
 
 
@@ -57,7 +66,8 @@ def video_id(url):
     return found if re.fullmatch(r"[\w-]{11}", found) else None
 
 
-def _original_audio(formats):
+def original_audio(formats):
+    """Najlepsza oryginalna ścieżka. Dubbingu i lektora nie bierze nigdy."""
     tracks = [f for f in formats if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")]
     clean = [f for f in tracks if not NOT_ORIGINAL.search(f.get("format_note") or "")]
     marked = [f for f in clean if f.get("language_preference") == 10 or re.search(r"original|oryginal", f.get("format_note") or "", re.I)]
@@ -83,7 +93,7 @@ def pick_streams(formats, max_height=1080):
         raise VideoUnavailable("YouTube nie podał obrazu dla tego filmu.")
     fitting = [f for f in videos if lines(f) <= max_height] or [min(videos, key=lines)]
     video = max(fitting, key=lambda f: (lines(f), f["vcodec"].startswith("avc1"), f.get("tbr") or 0))
-    return video, _original_audio(formats)
+    return video, original_audio(formats)
 
 
 def stream_size(stream, duration):
@@ -92,18 +102,19 @@ def stream_size(stream, duration):
     return int(known or (stream.get("tbr") or stream.get("abr") or 0) * 1000 / 8 * (duration or 0))
 
 
-def _options(**extra):
+def options(**extra):
+    """Wspólne ustawienia yt-dlp: bez list odtwarzania i bez napisów."""
     return {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "retries": 5, "fragment_retries": 10,
             "js_runtimes": {"node": {}}, "ffmpeg_location": media.FFMPEG, "writesubtitles": False,
             "writeautomaticsub": False, **extra}
 
 
-def _call(work):
+def call(work):
     """Zamienia błędy yt-dlp na zwykłe zdania i rozdziela trwałe od chwilowych."""
     try:
         return work()
     except yt_dlp.utils.DownloadError as error:
-        if isinstance(getattr(error, "exc_info", [None, None])[1], media.Cancelled):
+        if isinstance((error.exc_info or (None, None))[1], media.Cancelled):
             raise error.exc_info[1] from None
         text = re.sub(r"\x1b\[[\d;]*m", "", str(error))
         for sign, meaning in PERMANENT:
@@ -114,8 +125,8 @@ def _call(work):
 
 def inspect(url):
     """Dane filmu i wybrane strumienie, bez pobierania."""
-    with yt_dlp.YoutubeDL(_options()) as ydl:
-        info = _call(lambda: ydl.extract_info(url, download=False))
+    with yt_dlp.YoutubeDL(options()) as ydl:
+        info = call(lambda: ydl.extract_info(url, download=False))
     if info.get("live_status") in ("is_live", "is_upcoming"):
         raise VideoUnavailable("To transmisja na żywo. Dodaj film, gdy się skończy.")
     video, audio = pick_streams(info.get("formats") or [])
@@ -141,11 +152,11 @@ def download(url, dest_dir, progress=lambda done: None, tell=lambda **facts: Non
             progress(min(1.0, sum(done.values()) / (size or 1)))
 
     target = dest_dir / f"{info['id']}.mp4"
-    options = _options(format=f"{video['format_id']}+{audio['format_id']}", merge_output_format="mp4",
-                       outtmpl=str(dest_dir / "%(id)s.%(ext)s"), progress_hooks=[hook], http_chunk_size=10 << 20)
-    with yt_dlp.YoutubeDL(options) as ydl:
+    chosen = options(format=f"{video['format_id']}+{audio['format_id']}", merge_output_format="mp4",
+                     outtmpl=str(dest_dir / "%(id)s.%(ext)s"), progress_hooks=[hook], http_chunk_size=10 << 20)
+    with yt_dlp.YoutubeDL(chosen) as ydl:
         # Te same dane co przy wyborze: przy drugim pytaniu YouTube mógłby inaczej ponumerować ścieżki dźwiękowe.
-        _call(lambda: ydl.process_ie_result(ydl.sanitize_info(info, remove_private_keys=True), download=True))
+        call(lambda: ydl.process_ie_result(ydl.sanitize_info(info, remove_private_keys=True), download=True))
     facts = media.probe(target)
     if not facts["has_audio"] or abs(facts["duration"] - (info.get("duration") or facts["duration"])) > 5:
         target.unlink()

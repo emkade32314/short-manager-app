@@ -37,19 +37,19 @@ def run_ffmpeg(args, *, duration=None, progress=None, cwd=None):
             raise MediaError(stderr.strip()[-1500:] or f"ffmpeg zakończył się kodem {proc.returncode}")
 
 
-def probe(path):
+def probe(path, before=()):
     """Podstawowe dane pliku. Czyta nagłówek przez ffmpeg, bo ffprobe nie jest dołączony."""
-    text = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(path)], capture_output=True, text=True).stderr
+    text = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", *before, "-i", str(path)], capture_output=True, text=True).stderr
     length = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
     stream = re.search(r"Stream #.*Video: (\w+).*?, (\d{2,5})x(\d{2,5})", text)
     if not length or not stream:
         raise MediaError(f"To nie jest czytelny plik wideo: {text.strip()[-300:]}")
     hours, minutes, seconds = length.groups()
-    fps = re.search(r"([\d.]+) fps", text)
+    fps, bitrate = re.search(r"([\d.]+) fps", text), re.search(r"bitrate: (\d+) kb/s", text)
     return {
         "duration": int(hours) * 3600 + int(minutes) * 60 + float(seconds),
         "video_codec": stream[1], "width": int(stream[2]), "height": int(stream[3]),
-        "fps": float(fps[1]) if fps else 25.0,
+        "fps": float(fps[1]) if fps else 25.0, "bitrate": int(bitrate[1]) if bitrate else 0,
         "has_audio": bool(re.search(r"Stream #.*Audio:", text)),
     }
 
