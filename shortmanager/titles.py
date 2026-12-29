@@ -1,7 +1,8 @@
 """Tytuły rolek: cenzura słów ryzykownych, podział na linie w szablonie i bezpieczna nazwa pliku."""
 import re
 
-MAX_LINE = 22  # tyle znaków mieści się pewnie w jednej linii szablonu
+MAX_LINE = 22  # tyle znaków mieści się pewnie w jednej linii szablonu przy pełnej wielkości liter
+MAX_ROWS = 2   # tyle linii pełnej wielkości mieści się nad filmem
 NBSP = "\u00a0"
 
 # Wzorzec, ile pierwszych liter zostaje, ile kolejnych zasłaniają gwiazdki. Przeniesione ze starego programu.
@@ -74,20 +75,34 @@ def censor(text):
     return text
 
 
-def balance(text, max_line=MAX_LINE):
-    """Łączy słowa twardymi spacjami tak, żeby After Effects łamał tytuł na równe linie, a nie zostawiał sieroty."""
-    words = text.split()
-    best = {len(words): (0, 0, [])}  # od którego słowa -> (liczba linii, kwadraty wolnego miejsca, linie)
-    for start in range(len(words) - 1, -1, -1):
-        options = []
-        for end in range(start + 1, len(words) + 1):
-            line = " ".join(words[start:end])
-            if len(line) > max_line and end > start + 1:
-                break
-            count, slack, rest = best[end]
-            options.append((count + 1, slack + (max_line - len(line)) ** 2, [line, *rest]))
-        best[start] = min(options)
-    return " ".join(line.replace(" ", NBSP) for line in best[0][2])
+def _split(words, count):
+    """Dzieli słowa na `count` możliwie równych linii."""
+    best = {(len(words), 0): (0, 0, [])}  # (od którego słowa, ile linii zostało) -> (najdłuższa, nierówność, linie)
+    for left in range(1, count + 1):
+        for start in range(len(words) - 1, -1, -1):
+            options = []
+            for end in range(start + 1, len(words) + 1):
+                if rest := best.get((end, left - 1)):
+                    line = " ".join(words[start:end])
+                    options.append((max(len(line), rest[0]), rest[1] + len(line) ** 2, [line, *rest[2]]))
+            if options:
+                best[start, left] = min(options)
+    return best[0, count][2]
+
+
+def fit(title):
+    """(tekst dla szablonu, wielkość liter 0..1). Wybiera taki podział na linie, przy którym litery są największe.
+
+    Słowa w linii łączą twarde spacje, więc After Effects łamie tytuł dokładnie tam, gdzie trzeba.
+    """
+    words = title.split()
+    best = None
+    for count in range(1, min(3, len(words)) + 1):
+        lines = _split(words, count)
+        size = min(1, MAX_LINE / max(map(len, lines)), MAX_ROWS / count)
+        if not best or size > best[1]:
+            best = (" ".join(line.replace(" ", NBSP) for line in lines), size)
+    return best
 
 
 def file_name(title):

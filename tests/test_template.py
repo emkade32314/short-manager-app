@@ -28,7 +28,7 @@ def text_block(title):
     for sign in (b"\\", b"(", b")"):
         raw = raw.replace(sign, b"\\" + sign)
     size = len(title) + 1
-    return (b"<< /0 (\xfe\xff" + raw + b"\0\r) /5 [ << /1 %d >> ] >> /1 << /0 [ << /0 0 >> ] "
+    return (b"<< /0 (\xfe\xff" + raw + b"\0\r) /5 [ << /1 %d >> ] /6 << /0 [ << /0 << /6 << /0 1 /1 200.50001 /2 true >> >> >> ] >> >> /1 << /0 [ << /0 0 >> ] "
             b"/2 [ << /99 /PC /6 [ << /0 [ 13 3 (a\\)b) ] >> ] >> ] >>" % size)
 
 
@@ -85,6 +85,13 @@ def test_new_title_everywhere_and_tree_intact(mogrt, title):
     assert OLD.encode() not in data and "STARY".encode("utf-16-be") not in data
     assert title.encode() in data
     assert b"/1 %d >>" % (len(title) + 1) in data
+
+
+def test_letter_size_changes_only_when_asked(mogrt):
+    t = Template(mogrt)
+    assert b"/1 200.50001 /2 true" in t.project_with("NOWY")
+    smaller = t.project_with("NOWY", scale=0.5)
+    assert b"/1 100.25" in smaller and b"200.50001" not in smaller and sizes_are_right(smaller)
 
 
 def test_saved_letter_layout_is_gone(mogrt):

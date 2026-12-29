@@ -4,7 +4,7 @@ from shortmanager import titles
 
 
 def lines(text):
-    return [line.replace("\u00a0", " ") for line in titles.balance(text).split(" ")]
+    return [line.replace("\u00a0", " ") for line in titles.fit(text)[0].split(" ")]
 
 
 def test_risky_words_are_masked():
@@ -36,8 +36,9 @@ def test_part_goes_to_last_line():
 
 
 def test_no_line_is_too_wide():
-    for text in ("GĘŚLĄ JAŹŃ ŻÓŁĆ I JESZCZE DŁUŻSZY TYTUŁ NA TRZY LINIE", "A B C D E F G H I J K L M N O P R S T U W"):
-        assert all(len(line) <= 22 for line in lines(text))
+    for text in ("ZABRALI NAM PASZPORTY???", "TEN BŁĄD MÓGŁ NAS ZABIĆ NA SAMYM SZCZYCIE GÓRY", "NOC"):
+        size = titles.fit(text)[1]
+        assert all(len(line) * size <= titles.MAX_LINE + 0.01 for line in lines(text))
 
 
 def test_one_huge_word_survives():
@@ -53,3 +54,21 @@ def test_file_name(title, name):
 
 def test_file_name_is_not_too_long():
     assert len(titles.file_name("ŻÓŁĆ " * 60).encode()) <= 200
+
+
+@pytest.mark.parametrize("title, lines, scale", [
+    ("MUSIAŁEM ZAWRÓCIĆ", 1, 1),
+    ("ZABRALI NAM PASZPORTY NA GRANICY", 2, 1),
+    ("NIKT NIE WIEDZIAŁ, CO JEST ZA TYMI DRZWIAMI W GÓRACH!!!", 2, 0.8),
+    ("CIEMNO I CORAZ CIAŚNIEJ, A NA DOLE CZEKAŁO COŚ ZUPEŁNIE INNEGO PART 1", 3, 0.66)])
+def test_long_title_gets_smaller_letters_instead_of_covering_the_film(title, lines, scale):
+    text, size = titles.fit(title)
+    parts = text.split(" ")
+    assert text.replace(titles.NBSP, " ") == title and len(parts) == lines
+    assert size == pytest.approx(scale, abs=0.03)
+    assert max(map(len, parts)) * size <= titles.MAX_LINE + 0.01 and lines * size <= 2.01
+
+
+def test_one_very_long_word_still_fits():
+    text, size = titles.fit("X" * 40)
+    assert text == "X" * 40 and size == pytest.approx(22 / 40)

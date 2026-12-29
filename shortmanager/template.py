@@ -54,10 +54,10 @@ class Template:
         except (OSError, KeyError, ValueError, StopIteration, zipfile.BadZipFile) as error:
             raise TemplateError("Tego szablonu nie da się odczytać. Potrzebny jest plik .mogrt z After Effects z polem na tytuł.") from error
 
-    def project_with(self, title):
-        """Projekt After Effects z innym tytułem. Ten sam tytuł daje plik identyczny co do bajtu."""
+    def project_with(self, title, scale=1):
+        """Projekt After Effects z innym tytułem i wielkością liter. Ten sam tytuł daje plik identyczny co do bajtu."""
         size = struct.unpack(">I", self.project[4:8])[0]
-        changes = _Changes(self.default_title, title)
+        changes = _Changes(self.default_title, title, scale)
         body = changes.rebuild(self.project, 12, 8 + size)
         if title != self.default_title and not (changes.texts and changes.nudges):
             raise TemplateError("W szablonie nie ma tytułu, który da się podmienić.")
@@ -67,8 +67,8 @@ class Template:
 class _Changes:
     """Przepisuje drzewo bloków. Rozmiary liczą się od nowa, więc tytuł może mieć dowolną długość."""
 
-    def __init__(self, old, new):
-        self.old, self.new = old, new
+    def __init__(self, old, new, scale):
+        self.old, self.new, self.scale = old, new, scale
         self.step = int.from_bytes(hashlib.md5(new.encode()).digest()[:3], "big") / 2**24 * 1e-3 or 1e-4
         self.texts = self.nudges = 0
         self.in_title_layer = False
@@ -103,6 +103,11 @@ class _Changes:
         self.texts += 1
         head, tail = block.split(old, 1)
         tail = tail.replace(b"/1 %d >>" % (len(self.old) + 1), b"/1 %d >>" % (len(self.new) + 1))
+        if self.scale != 1:
+            tail, resized = re.subn(rb"(/6 << /0 \d+ /1 )([\d.]+)( /2 (?:true|false))",
+                                    lambda m: m[1] + b"%.5f" % (float(m[2]) * self.scale) + m[3], tail)
+            if not resized:
+                raise TemplateError("W szablonie nie ma wielkości liter tytułu, którą da się zmienić.")
         return head + _escape(self.new) + _without_layout(tail)
 
     def _nudge(self, content):
@@ -209,7 +214,7 @@ def render(template, title, folder, reference_file):
     except (OSError, ValueError, KeyError):
         reference = _fingerprint(_frame(template.project, folder))
         reference_file.write_text(json.dumps({key: reference}))
-    picture = _frame(template.project_with(titles.balance(title)), folder)
+    picture = _frame(template.project_with(*titles.fit(title)), folder)
     if _fingerprint(picture) == reference:
         raise TemplateError("After Effects narysował stary tytuł zamiast nowego.")
     return picture
