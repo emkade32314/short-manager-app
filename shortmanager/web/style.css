@@ -110,5 +110,7 @@ dialog .buttons { justify-content: flex-end; margin-top: 6px; }
 @media (max-width: 620px) {
   .idea-body, #ideas details details .idea-body { padding-left: 0; }
   .step { grid-template-columns: 1fr; gap: 0; }
+  #think { flex-wrap: wrap; }
+  #think input { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
