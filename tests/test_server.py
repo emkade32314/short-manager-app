@@ -6,8 +6,9 @@ import threading
 
 import pytest
 
-from shortmanager import gemini
+from shortmanager import gemini, links, youtube
 from shortmanager import places as places_module
+from shortmanager.downloader import Downloader
 from shortmanager.pipeline import Pipeline
 from shortmanager.server import App, make_server
 from shortmanager.settings import Settings
@@ -26,11 +27,16 @@ class World:
         self.settings.update({"gemini_keys": [KEY], "render_folder": "/gdzies/rolki"})
         self.pipeline = Pipeline(places, self.settings, store, steps=None)
         self.thinker = Thinker(self.settings, places, store)
-        self.app = App(places, self.settings, store, self.pipeline, self.thinker, reveal=self.revealed.append, choose_folder=lambda: self.picked,
+        self.downloader = Downloader(places, self.settings, store)
+        self.app = App(places, self.settings, store, self.pipeline, self.thinker, self.downloader, reveal=self.revealed.append, choose_folder=self.choose,
                        models=self.models)
         self.server = make_server(self.app, 0)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
+
+    def choose(self, prompt):
+        self.asked = prompt
+        return self.picked
 
     def models(self, key):
         if "Zly" in key:
@@ -181,9 +187,9 @@ def test_settings_that_do_not_exist(w):
 
 def test_folder_is_picked_in_a_system_window(w, tmp_path):
     w.picked = str(tmp_path)
-    assert w.post("/api/settings/choose-folder")[1]["render_folder"] == str(tmp_path)
+    assert w.post("/api/settings/choose-folder", {"which": "render_folder"})[1]["render_folder"] == str(tmp_path)
     w.picked = None  # anulowane
-    assert w.post("/api/settings/choose-folder")[1]["render_folder"] == str(tmp_path)
+    assert w.post("/api/settings/choose-folder", {"which": "render_folder"})[1]["render_folder"] == str(tmp_path)
 
 
 def test_problems_are_named_at_the_top(w, monkeypatch):
@@ -278,3 +284,63 @@ def test_new_key_or_model_ends_waiting_for_the_limit(w):
             update(row, status="waiting", message="Limit.", retry_at=9e12)
         assert w.post("/api/settings", change)[0] == 200
         assert not w.store.film(film)["retry_at"] and not w.store.idea_job(job)["retry_at"]
+
+
+# --- Downloader ---
+
+REEL = "https://www.tiktok.com/@ktos/video/6742501081818877190"
+
+
+def test_link_is_checked_before_downloading(w, monkeypatch):
+    card = {"url": REEL, "title": "Film", "qualities": []}
+    monkeypatch.setattr(w.downloader, "look", lambda text: {**card, "text": text})
+    assert w.post("/api/links", {"text": REEL}) == (200, {**card, "text": REEL})
+
+
+@pytest.mark.parametrize("error, status", [(links.BadLink("Zły link."), 400), (youtube.VideoUnavailable("Film jest prywatny."), 400),
+                                           (youtube.DownloadFailed("Pobieranie się zerwało."), 502)])
+def test_link_that_cannot_be_used_is_explained(w, monkeypatch, error, status):
+    def refuse(text):
+        raise error
+    monkeypatch.setattr(w.downloader, "look", refuse)
+    assert w.post("/api/links", {"text": REEL}) == (status, {"error": str(error)})
+    assert w.store.journal() == []
+
+
+def test_download_from_order_to_file(w, tmp_path):
+    status, answer = w.post("/api/downloads", {"url": REEL, "kind": "mp4", "lines": 1080})
+    assert status == 200
+    row = w.get("/api/downloads")[1]["downloads"][0]
+    assert (row["id"], row["platform"], row["kind"], row["lines"], row["status"], row["has_file"]) == (answer["id"], "TikTok", "mp4", 1080, "queued", False)
+    assert "files" not in row
+    assert w.post(f"/api/downloads/{answer['id']}/reveal")[0] == 404
+    file = tmp_path / "Film.mp4"
+    file.write_bytes(b"x")
+    w.store.update_download(answer["id"], status="done", files=[str(file)])
+    assert w.post(f"/api/downloads/{answer['id']}/reveal")[0] == 200 and w.revealed == [str(file)]
+    assert w.post(f"/api/downloads/{answer['id']}/remove")[0] == 200 and w.get("/api/downloads")[1]["downloads"] == [] and file.exists()
+
+
+@pytest.mark.parametrize("body", [{"url": REEL, "kind": "exe", "lines": 1080}, {"url": "https://vimeo.com/1", "kind": "mp4", "lines": 1080},
+                                  {"url": REEL, "kind": "mp4", "lines": "1080"}, {"url": REEL, "kind": "mp4", "lines": True}, {"url": REEL, "kind": "mp4"}, {}])
+def test_wrong_download_order_is_refused(w, body):
+    assert w.post("/api/downloads", body)[0] == 400 and w.store.downloads() == []
+
+
+def test_folder_for_downloads(w, places, tmp_path):
+    assert w.get("/api/settings")[1]["downloads_folder"] == str(places.downloads)
+    w.store.add_download(REEL, "TikTok", "", "mp4", 1080)
+    w.store.update_download(1, status="waiting", retry_at=9e9)
+    w.picked = str(tmp_path)
+    status, view = w.post("/api/settings/choose-folder", {"which": "downloads_folder"})
+    assert (status, view["downloads_folder"], view["render_folder"]) == (200, str(tmp_path), "/gdzies/rolki") and "pobrane" in w.asked
+    assert w.store.download(1)["retry_at"] is None
+    assert w.post("/api/settings/choose-folder", {"which": "gemini_keys"})[0] == 400
+
+
+def test_page_may_show_only_its_own_pictures(w):
+    connection = http.client.HTTPConnection("127.0.0.1", w.port, timeout=5)
+    connection.request("GET", "/")
+    policy = connection.getresponse().getheader("Content-Security-Policy")
+    connection.close()
+    assert "img-src 'self' data:" in policy and "default-src 'self'" in policy and "http" not in policy

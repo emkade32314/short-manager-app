@@ -114,8 +114,8 @@ class Store:
         self._update("shorts", short_id, fields)
 
     def end_waiting(self):
-        """Nowy klucz albo model: to, co czeka na swoją godzinę, może spróbować od razu."""
-        for table in ("films", "idea_jobs"):
+        """Nowy klucz, model albo folder: to, co czeka na swoją godzinę, może spróbować od razu."""
+        for table in ("films", "idea_jobs", "downloads"):
             self._run(f"UPDATE {table} SET retry_at = NULL WHERE status = 'waiting'")
 
     def add_idea_job(self, topic):

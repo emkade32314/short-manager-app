@@ -7,7 +7,7 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import VERSION, gemini, guidelines, ideas
+from . import VERSION, gemini, guidelines, ideas, links, youtube
 from .pipeline import pieces_length
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -17,6 +17,8 @@ BIG_BODY = {"/api/guidelines": 12_000_000}  # dokument Word ze zdjęciami
 MODELS = {"model": "shorts_models", "ideas_model": "ideas_models"}
 FILM_FIELDS = ("id", "url", "title", "duration", "status", "progress", "message", "retry_at")
 SHORT_FIELDS = ("id", "part", "title", "start_s", "status", "progress", "message")
+DOWNLOAD_FIELDS = ("id", "url", "platform", "title", "kind", "lines", "status", "progress", "message", "count", "retry_at")
+FOLDERS = {"render_folder": "Folder na gotowe rolki", "downloads_folder": "Folder na pobrane pliki"}
 JOB_FIELDS = ("id", "topic", "status", "message", "retry_at")
 
 
@@ -32,9 +34,9 @@ def reveal_in_finder(file):
     subprocess.run(["open", "-R", file], check=False)
 
 
-def choose_folder_window():
+def choose_folder_window(prompt):
     """Systemowe okno wyboru folderu. None, gdy ktoś je zamknie."""
-    script = ("tell me to activate", 'return POSIX path of (choose folder with prompt "Folder na gotowe rolki")')
+    script = ("tell me to activate", f'return POSIX path of (choose folder with prompt "{prompt}")')
     done = subprocess.run(["osascript", *(part for line in script for part in ("-e", line))], capture_output=True, text=True)
     return done.stdout.strip().rstrip("/") or None
 
@@ -42,8 +44,9 @@ def choose_folder_window():
 class App:
     """Wszystko, co ekran może zrobić, bez wiedzy o HTTP."""
 
-    def __init__(self, places, settings, store, pipeline, thinker, *, reveal=reveal_in_finder, choose_folder=choose_folder_window, models=gemini.available):
-        self.places, self.settings, self.store, self.pipeline, self.thinker = places, settings, store, pipeline, thinker
+    def __init__(self, places, settings, store, pipeline, thinker, downloader, *, reveal=reveal_in_finder, choose_folder=choose_folder_window, models=gemini.available):
+        self.places, self.settings, self.store = places, settings, store
+        self.pipeline, self.thinker, self.downloader = pipeline, thinker, downloader
         self._reveal, self._choose_folder, self._models = reveal, choose_folder, models
 
     # --- odczyt --------------------------------------------------------------------------------------------------
@@ -71,7 +74,7 @@ class App:
 
     def view_settings(self):
         view = self.settings.public()
-        return {"render_folder": view["render_folder"], "gemini_keys": view["gemini_keys"], "guidelines": self._guidelines(),
+        return {"render_folder": view["render_folder"], "downloads_folder": view["downloads_folder"] or str(self.places.downloads), "gemini_keys": view["gemini_keys"], "guidelines": self._guidelines(),
                 **{name: next(iter(view[key]), "") for name, key in MODELS.items()}}
 
     def _guidelines(self):
@@ -92,6 +95,9 @@ class App:
         if not found:
             raise Refused(404, "Tego pomysłu już nie ma.")
         return {"id": found["id"], "title": found["title"], "done": bool(found["done"]), "body": found["body"], "text": ideas.as_text(found["body"])}
+
+    def downloads(self):
+        return {"downloads": [{**{k: d[k] for k in DOWNLOAD_FIELDS}, "has_file": bool(d["files"])} for d in self.store.downloads()]}
 
     def models(self):
         keys = self.settings.get("gemini_keys")
@@ -117,10 +123,27 @@ class App:
         return {}
 
     def reveal(self, short_id):
-        short = self.store.short(int(short_id))
-        if not short or not short["file"] or not Path(short["file"]).exists():
+        return self._show((self.store.short(int(short_id)) or {}).get("file"))
+
+    def _show(self, file):
+        if not file or not Path(file).exists():
             raise Refused(404, "Tego pliku nie ma już w folderze.")
-        self._reveal(short["file"])
+        self._reveal(file)
+        return {}
+
+    def look_at_link(self, body):
+        return self.downloader.look(_text(body, "text"))
+
+    def add_download(self, body):
+        lines = body.get("lines")
+        if type(lines) is not int:
+            raise Refused(400, "Wybierz jakość z listy.")
+        return {"id": self.downloader.add(_text(body, "url"), _text(body, "kind"), lines)}
+
+    def download_action(self, download_id, action):
+        if action == "reveal":
+            return self._show(next(iter((self.store.download(int(download_id)) or {}).get("files") or []), None))
+        getattr(self.downloader, action)(int(download_id))
         return {}
 
     def ask_for_ideas(self, body):
@@ -169,15 +192,22 @@ class App:
             self.settings.update({MODELS[name]: [value, *(m for m in gemini.DEFAULT_MODELS if m != value)] if value else []})
         else:
             raise Refused(400, "Nieznane ustawienie.")
-        self.store.end_waiting()
-        self.pipeline.wake()
-        self.thinker.wake()
+        return self._changed()
+
+    def pick_folder(self, body):
+        which = _text(body, "which")
+        if which not in FOLDERS:
+            raise Refused(400, "Nieznane ustawienie.")
+        if folder := self._choose_folder(FOLDERS[which]):
+            self.settings.update({which: folder})
+            return self._changed()
         return self.view_settings()
 
-    def pick_folder(self):
-        if folder := self._choose_folder():
-            self.settings.update({"render_folder": folder})
-            self.pipeline.wake()
+    def _changed(self):
+        """Po zmianie ustawień to, co czekało, może spróbować od razu."""
+        self.store.end_waiting()
+        for worker in (self.pipeline, self.thinker, self.downloader):
+            worker.wake()
         return self.view_settings()
 
 
@@ -187,7 +217,7 @@ def _text(body, name):
     return body[name]
 
 
-GET = {"/api/state": App.state, "/api/ideas": App.ideas, "/api/settings": App.view_settings, "/api/models": App.models, "/api/journal": App.journal}
+GET = {"/api/state": App.state, "/api/ideas": App.ideas, "/api/downloads": App.downloads, "/api/settings": App.view_settings, "/api/models": App.models, "/api/journal": App.journal}
 POST = [
     (r"/api/films", lambda app, body: app.add_films(body)),
     (r"/api/films/([\w-]{11})/(retry|remove)", lambda app, body, film, action: app.film_action(film, action)),
@@ -196,10 +226,13 @@ POST = [
     (r"/api/ideas", lambda app, body: app.ask_for_ideas(body)),
     (r"/api/ideas/(\d+)/(done|undone|remove)", lambda app, body, idea, action: app.idea_action(idea, action)),
     (r"/api/idea-jobs/(\d+)/(retry|cancel)", lambda app, body, job, action: app.job_action(job, action)),
+    (r"/api/links", lambda app, body: app.look_at_link(body)),
+    (r"/api/downloads", lambda app, body: app.add_download(body)),
+    (r"/api/downloads/(\d+)/(retry|remove|reveal)", lambda app, body, download, action: app.download_action(download, action)),
     (r"/api/guidelines", lambda app, body: app.new_guidelines(body)),
     (r"/api/guidelines/restore", lambda app, body: app.old_guidelines()),
     (r"/api/settings", lambda app, body: app.change_settings(body)),
-    (r"/api/settings/choose-folder", lambda app, body: app.pick_folder()),
+    (r"/api/settings/choose-folder", lambda app, body: app.pick_folder(body)),
 ]
 
 
@@ -259,9 +292,9 @@ class Handler(BaseHTTPRequestHandler):
             result, status = work(), 200
         except Refused as refused:
             result, status = {"error": str(refused)}, refused.status
-        except guidelines.BadGuidelines as error:
+        except (guidelines.BadGuidelines, links.BadLink, youtube.VideoUnavailable) as error:
             result, status = {"error": str(error)}, 400
-        except gemini.GeminiError as error:
+        except (gemini.GeminiError, youtube.DownloadFailed) as error:
             result, status = {"error": str(error)}, 502
         except Exception:
             self.app.store.log("Ekran", "Program nie poradził sobie z kliknięciem.", todo="Spróbuj jeszcze raz.", details=traceback.format_exc())
@@ -272,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
         if status >= 400:
             self.close_connection = True  # reszta nieprzeczytanej treści nie może udawać następnej prośby
             self.send_header("Connection", "close")
