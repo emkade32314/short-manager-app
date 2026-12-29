@@ -108,6 +108,11 @@ class Store:
     def update_short(self, short_id, **fields):
         self._update("shorts", short_id, fields)
 
+    def end_waiting(self):
+        """Nowy klucz albo model: to, co czeka na swoją godzinę, może spróbować od razu."""
+        for table in ("films", "idea_jobs"):
+            self._run(f"UPDATE {table} SET retry_at = NULL WHERE status = 'waiting'")
+
     def add_idea_job(self, topic):
         return self._run("INSERT INTO idea_jobs (topic, created) VALUES (?, ?)", (topic, time.time())).lastrowid
 

@@ -268,3 +268,13 @@ def test_models_for_films_and_ideas_are_separate(w):
     assert (view["model"], view["ideas_model"]) == ("", "gemini-9-pro") and w.settings.get("ideas_models")[0] == "gemini-9-pro"
     w.post("/api/settings", {"ideas_model": ""})
     assert w.settings.get("ideas_models") == []
+
+
+def test_new_key_or_model_ends_waiting_for_the_limit(w):
+    w.store.add_film(FILM, "https://youtu.be/x")
+    for change in ({"add_gemini_key": KEY[:-4] + "9999"}, {"model": "gemini-9-pro"}, {"ideas_model": "gemini-9-pro"}):
+        film, job = FILM, w.store.add_idea_job("jaskinie")
+        for update, row in ((w.store.update_film, film), (w.store.update_idea_job, job)):
+            update(row, status="waiting", message="Limit.", retry_at=9e12)
+        assert w.post("/api/settings", change)[0] == 200
+        assert not w.store.film(film)["retry_at"] and not w.store.idea_job(job)["retry_at"]

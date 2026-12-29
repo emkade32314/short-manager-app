@@ -169,6 +169,7 @@ class App:
             self.settings.update({MODELS[name]: [value, *(m for m in gemini.DEFAULT_MODELS if m != value)] if value else []})
         else:
             raise Refused(400, "Nieznane ustawienie.")
+        self.store.end_waiting()
         self.pipeline.wake()
         self.thinker.wake()
         return self.view_settings()
