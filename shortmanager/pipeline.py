@@ -9,7 +9,8 @@ import time
 import traceback
 from pathlib import Path
 
-from . import faces, gemini, media, moments, render, titles, youtube
+from . import delivery, faces, gemini, media, moments, render, titles, youtube
+from .worker import Worker
 
 ATTEMPTS = 3
 FOLDER_EVERY = 60  # co ile sekund sprawdzać, czy folder na rolki wrócił
@@ -34,12 +35,11 @@ class Missing(Exception):
     """Na Macu brakuje czegoś, bez czego szablon nie wyjdzie taki, jaki ma być."""
 
 
-class Pipeline:
+class Pipeline(Worker):
     def __init__(self, places, settings, store, steps, clock=time.time):
+        super().__init__("Shorts")
         self.places, self.settings, self.store, self.steps, self._clock = places, settings, store, steps, clock
         self._lock = threading.RLock()
-        self._wake, self._stopping = threading.Event(), threading.Event()
-        self._thread = None
         self._current, self._removed = None, set()
         self._next_delivery = 0
 
@@ -103,23 +103,10 @@ class Pipeline:
                 self._clean(film_id)
 
     def wake(self):
-        """Coś się zmieniło, więc kolejka ma sprawdzić od razu."""
         self._next_delivery = 0
-        self._wake.set()
+        super().wake()
 
     # --- praca w tle ---------------------------------------------------------------------------------------------
-
-    def start(self):
-        self._stopping.clear()
-        self.recover()
-        self._thread = threading.Thread(target=self._loop, name="kolejka", daemon=True)
-        self._thread.start()
-
-    def stop(self):
-        self._stopping.set()
-        self._wake.set()
-        if self._thread and self._thread is not threading.current_thread():
-            self._thread.join(timeout=5)  # odpowiedź Gemini może iść minutami, a po restarcie krok i tak rusza od nowa
 
     def recover(self):
         """Po przerwanej pracy: to, co było w trakcie, wraca do kolejki."""
@@ -129,17 +116,6 @@ class Pipeline:
             for short in self.store.shorts(film["id"]):
                 if short["status"] == "rendering":
                     self.store.update_short(short["id"], status="queued", progress=0)
-
-    def _loop(self):
-        while not self._stopping.is_set():
-            try:
-                busy = self.tick()
-            except Exception:
-                self.store.log("Kolejka", "Nieoczekiwany błąd kolejki.", todo="Uruchom program ponownie.", details=traceback.format_exc())
-                busy = False
-            if not busy:
-                self._wake.wait(2)
-                self._wake.clear()
 
     def tick(self):
         """Jeden krok pracy. False, gdy nie ma teraz nic do zrobienia."""
@@ -267,8 +243,8 @@ class Pipeline:
 
     def _deliver(self, short):
         try:
-            target = render.deliver(self._ready(short), self.settings.get("render_folder"), short["title"])
-        except render.FolderUnavailable as error:
+            target = delivery.deliver(self._ready(short), self.settings.get("render_folder"), short["title"])
+        except delivery.FolderUnavailable as error:
             self.store.update_short(short["id"], status="waiting_folder", message=str(error))
             return False
         self.store.update_short(short["id"], status="done", file=str(target), message="")

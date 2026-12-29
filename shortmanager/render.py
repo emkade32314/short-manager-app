@@ -1,20 +1,13 @@
-"""Składa gotową rolkę, sprawdza ją i zapisuje w folderze użytkownika."""
-import os
-import shutil
+"""Składa gotową rolkę i ją sprawdza."""
 import subprocess
 from pathlib import Path
 
-from . import media, titles
+from . import media
 from .layout import HEIGHT, WIDTH, layout_for
-from .places import volume_ready
 
 FADE = 0.015        # wygaszenie dźwięku na łączeniach, żeby nie strzelało
 SAMPLE = (96, 54)   # do porównania obrazów wystarczy miniatura
 SAME_PICTURE = 25   # średnia różnica jasności (0-255), powyżej której to już inny obraz
-
-
-class FolderUnavailable(Exception):
-    """Folder na rolki jest teraz niedostępny. Rolka zostaje na dysku roboczym."""
 
 
 class BadReel(Exception):
@@ -80,41 +73,3 @@ def _sample(video, second, crop):
     if len(done.stdout) != SAMPLE[0] * SAMPLE[1]:
         raise BadReel("Nie da się odczytać klatki z gotowej rolki.")
     return done.stdout
-
-
-# --- zapis do folderu użytkownika -----------------------------------------------------------------------------------
-
-def folder_ready(folder):
-    return bool(folder) and volume_ready(folder) and Path(folder).is_dir()
-
-
-def deliver(reel, folder, title):
-    """Przenosi rolkę do folderu użytkownika i zwraca jej nową ścieżkę. Zajęta nazwa dostaje numer, nic nie jest nadpisywane."""
-    if not folder_ready(folder):
-        raise FolderUnavailable("Folder na rolki jest niedostępny.")
-    reel, folder = Path(reel), Path(folder)
-    name = titles.file_name(title)
-    part = folder / f".{reel.stem}.part"
-    try:
-        _copy(reel, part)
-        if part.stat().st_size != reel.stat().st_size:
-            raise OSError("niepełna kopia")
-        number = 1
-        while (target := folder / f"{name}{f' ({number})' if number > 1 else ''}.mp4").exists():
-            number += 1
-        part.rename(target)
-    except OSError as error:
-        try:
-            part.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise FolderUnavailable(f"Zapis do folderu na rolki się nie udał: {error.strerror or error}") from error
-    reel.unlink()
-    return target
-
-
-def _copy(source, target):
-    with open(source, "rb") as src, open(target, "wb") as dst:
-        shutil.copyfileobj(src, dst, 4 * 1024 * 1024)
-        dst.flush()
-        os.fsync(dst.fileno())

@@ -3,12 +3,12 @@
 Każdy krok zapisuje wynik w zleceniu. Po przerwie na limit Gemini albo po restarcie nic nie dzieje się drugi raz.
 """
 import re
-import threading
 import time
 import traceback
 
 from . import gemini, guidelines, ideas, sources
 from .sources import Source
+from .worker import Worker
 
 ATTEMPTS = 3
 WIKI_TRIES = 3
@@ -18,60 +18,34 @@ LINK = r"https?://\S+"
 FOR_THE_USER = (gemini.GeminiKeyError, guidelines.BadGuidelines, sources.BadLink)
 
 
-class Thinker:
+class Thinker(Worker):
     def __init__(self, settings, places, store, client=None, online=lambda: True, clock=time.time):
+        super().__init__("Reels", stop_after=2)
         self.settings, self.places, self.store, self._online, self._clock = settings, places, store, online, clock
         self._client = client or gemini.Clients(settings)
-        self._wake, self._stopping, self._thread = threading.Event(), threading.Event(), None
 
     # --- to, co wywołuje ekran -----------------------------------------------------------------------------------
 
     def ask(self, topic):
         job = self.store.add_idea_job(topic.strip()[:MAX_TOPIC])
-        self._wake.set()
+        self.wake()
         return job
 
     def retry(self, job_id):
         job = self.store.idea_job(job_id)
         if job and job["status"] in ("error", "waiting"):
             self.store.update_idea_job(job_id, status="queued", message="", attempts=0, retry_at=None)
-            self._wake.set()
+            self.wake()
 
     def cancel(self, job_id):
         self.store.remove_idea_job(job_id)
 
-    def wake(self):
-        self._wake.set()
-
     # --- praca w tle ---------------------------------------------------------------------------------------------
-
-    def start(self):
-        self._stopping.clear()
-        self.recover()
-        self._thread = threading.Thread(target=self._loop, name="pomysły", daemon=True)
-        self._thread.start()
-
-    def stop(self):
-        self._stopping.set()
-        self._wake.set()
-        if self._thread:
-            self._thread.join(timeout=2)
 
     def recover(self):
         for job in self.store.idea_jobs():
             if job["status"] == "working":
                 self.store.update_idea_job(job["id"], status="queued")
-
-    def _loop(self):
-        while not self._stopping.is_set():
-            try:
-                busy = self.tick()
-            except Exception:
-                self.store.log("Reels", "Nieoczekiwany błąd przy pomysłach.", todo="Uruchom program ponownie.", details=traceback.format_exc())
-                busy = False
-            if not busy:
-                self._wake.wait(2)
-                self._wake.clear()
 
     def tick(self):
         """Jeden krok jednego zlecenia. False, gdy nie ma teraz nic do zrobienia."""
