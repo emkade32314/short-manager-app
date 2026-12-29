@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Short Manager</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app pair">
+  <main>
+    <h1>Podłącz to urządzenie</h1>
+    <p class="quiet">Na Macu otwórz Ustawienia, Urządzenia i kliknij „Pokaż kod”.</p>
+    <form class="bar" id="pair">
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="Kod z Maca" placeholder="6 cyfr" autofocus>
+      <button class="main">Podłącz</button>
+    </form>
+    <p class="note bad" id="note" role="alert"></p>
+  </main>
+</div>
+<script src="/pair.js"></script>
+</body>
+</html>

@@ -10,7 +10,8 @@ from shortmanager import gemini, links, youtube
 from shortmanager import places as places_module
 from shortmanager.downloader import Downloader
 from shortmanager.pipeline import Pipeline
-from shortmanager.server import App, make_server
+from shortmanager.app import App
+from shortmanager.server import make_server
 from shortmanager.settings import Settings
 from shortmanager.thinker import Thinker
 
@@ -21,7 +22,7 @@ FILM = "aaaaaaaaaaa"
 
 
 class World:
-    def __init__(self, places, store):
+    def __init__(self, places, store, make_remote=None):
         self.places, self.store, self.revealed, self.picked = places, store, [], None
         self.settings = Settings(places.settings_file)
         self.settings.update({"gemini_keys": [KEY], "render_folder": "/gdzies/rolki"})
@@ -29,7 +30,7 @@ class World:
         self.thinker = Thinker(self.settings, places, store)
         self.downloader = Downloader(places, self.settings, store)
         self.app = App(places, self.settings, store, self.pipeline, self.thinker, self.downloader, reveal=self.revealed.append, choose_folder=self.choose,
-                       models=self.models)
+                       models=self.models, make_remote=make_remote)
         self.server = make_server(self.app, 0)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()

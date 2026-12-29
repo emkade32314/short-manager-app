@@ -35,6 +35,10 @@ class Devices:
         with self._lock:
             return dict(self._code) if self._valid() else None
 
+    def forget_code(self):
+        with self._lock:
+            self._code = None
+
     def _valid(self):
         if self._code and self._clock() > self._code["expires"]:
             self._code = None

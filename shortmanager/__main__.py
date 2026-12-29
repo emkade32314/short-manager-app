@@ -6,11 +6,12 @@ import threading
 import webbrowser
 from pathlib import Path
 
+from .app import App
 from .downloader import Downloader
 from .gemini import Clients
 from .pipeline import Pipeline
 from .places import Places
-from .server import App, make_server
+from .server import make_server
 from .settings import Settings, import_from_old
 from .steps import Steps
 from .store import Store
@@ -45,7 +46,8 @@ def main():
 
     address = f"http://127.0.0.1:{options.port}/"
     try:
-        server = make_server(App(places, settings, store, *workers), options.port)
+        app = App(places, settings, store, *workers, port=options.port, make_remote=lambda app: make_server(app, options.port, remote=True))
+        server = make_server(app, options.port)
     except OSError:  # port zajęty, czyli program już działa
         print(f"Program już działa: {address}")
         webbrowser.open(address)
@@ -56,12 +58,14 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
+    app.door.sync()  # podłączone wcześniej urządzenia mogą wejść od razu
     for worker in workers:
         worker.start()
     print(f"Short Manager działa: {address}", flush=True)
     if not options.no_browser:
         webbrowser.open(address)
     server.serve_forever()
+    app.door.close()
     for worker in workers:
         worker.stop()
     return 0
