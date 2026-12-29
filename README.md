@@ -8,7 +8,9 @@ Aplikacja na Maca, która z linku do filmu na YouTube robi gotowe pionowe rolki:
 4. After Effects wstawia tytuł w prawdziwy szablon MOGRT, a ffmpeg składa obraz 2160×3840,
 5. plik MP4 trafia do wskazanego folderu.
 
-Wersja 1.0.0 jest w budowie. Gotowe są shorty. Dojdą pomysły na reelsy, pobieranie z TikToka, Instagrama i Facebooka, obsługa z innych urządzeń oraz aplikacja z automatycznymi aktualizacjami. Gotowe wydania pojawią się w zakładce Releases.
+Poza tym podsuwa pomysły na reelsy według własnych wytycznych i pobiera filmy albo sam dźwięk z YouTube, TikToka, Instagrama i Facebooka. Czego nie ma w zwykłym MP4 (H.264), na przykład 4K w AV1, to zamienia po pobraniu.
+
+Wersja 1.0.0 jest w budowie. Gotowe są shorty, reelsy i Downloader. Dojdą obsługa z innych urządzeń oraz aplikacja z automatycznymi aktualizacjami. Gotowe wydania pojawią się w zakładce Releases.
 
 ## Uruchomienie ze źródeł
 

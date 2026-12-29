@@ -384,7 +384,7 @@ async function refreshDownloads() {
     const { downloads } = await api("/api/downloads"), fresh = JSON.stringify(downloads);
     if (fresh === shownDownloads) return;
     shownDownloads = fresh;
-    swap($("downloads"), ...(downloads.length ? [...downloads].reverse().map(downloadRow) : [el("p", { className: "empty" }, "Wklej link, a potem wybierz typ pliku i jakość.")]));
+    swap($("downloads"), ...(downloads.length ? [...downloads].reverse().map(downloadRow) : [el("p", { className: "empty" }, "Wklej link z YouTube, TikToka, Instagrama albo Facebooka, a potem wybierz typ pliku i jakość.")]));
   } catch (error) {
     shownDownloads = "";
     $("look-note").textContent = error.message;
