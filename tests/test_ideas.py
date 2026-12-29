@@ -1,0 +1,121 @@
+import json
+
+import pytest
+
+from shortmanager import ideas
+from shortmanager.sources import Source
+
+RULES = "# Zasady\nZaczynaj od akcji.\n# Checklista\n- Pierwszy kadr pokazuje akcję?\n- Koniec spełnia obietnicę?\n- Temat jest świeży?"
+POINTS = ["Pierwszy kadr pokazuje akcję?", "Koniec spełnia obietnicę?", "Temat jest świeży?"]
+MINE = Source("Kopalnia", "https://pl.wikipedia.org/wiki/Kopalnia", "Szyb ma głębokość 1300 metrów i jest najgłębszy w kraju. Zjazd klatką trwa dwie minuty.")
+CAVE = Source("Jaskinia", "https://pl.wikipedia.org/wiki/Jaskinia", "Najwęższe przejście ma 25 centymetrów szerokości.")
+
+
+class FakeGemini:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def ask(self, parts, **options):
+        self.asked.append("\n".join(p["text"] for p in parts))
+        return self.answer, "model"
+
+
+def sketch(title="Zjechałem 1300 metrów pod ziemię", **more):
+    return {"title": title, "format": "Wyczyn", "situation": "Zjazd klatką.", "search": [{"q": "Kopalnia", "lang": "pl"}], **more}
+
+
+def full(nr=1, **more):
+    return {"nr": nr, "title": "Zjechałem 1300 metrów pod ziemię", "format": "Wyczyn z jasnym celem", "length_s": 40,
+            "first_second": {"frame": "Klatka rusza w dół", "sentence": "Jeśli lina puści…", "caption": "1300 METRÓW"},
+            "steps": [{"from_s": 0, "to_s": 2, "see": "Lina", "say": "Jeśli lina puści…"}, {"from_s": 2, "to_s": 40, "see": "Dno", "say": "Jesteśmy."}],
+            "context": "Najgłębszy szyb w kraju.", "ending": "Widać dno.",
+            "facts": [{"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"}],
+            "checklist": [{"nr": 1, "ok": True, "note": "Klatka w ruchu"}, {"nr": 3, "ok": None, "note": "Znasz kanał"}], **more}
+
+
+def write(answer, sketches=None, found=None):
+    client = FakeGemini(answer)
+    return ideas.write(client, RULES, POINTS, sketches or [sketch()], found or [[MINE]]), client
+
+
+def test_sketches_follow_the_rules_and_the_topic():
+    client = FakeGemini([sketch(), sketch("Spałem w jaskini"), {"title": ""}, "śmieć"])
+    found = ideas.sketch(client, RULES, "kopalnie", MINE, ["Zabrali nam paszporty"])
+    assert [s["title"] for s in found] == ["Zjechałem 1300 metrów pod ziemię", "Spałem w jaskini"]
+    question = client.asked[0]
+    for word in ("Zaczynaj od akcji.", "kopalnie", "Zjazd klatką trwa dwie minuty.", "Zabrali nam paszporty"):
+        assert word in question
+
+
+def test_no_repeats_of_names_already_on_the_list():
+    client = FakeGemini([sketch("Zabrali nam PASZPORTY!"), sketch("Nowy"), sketch("nowy")])
+    assert [s["title"] for s in ideas.sketch(client, RULES, "", None, ["Zabrali nam paszporty"])] == ["Nowy"]
+
+
+def test_search_terms_are_cleaned():
+    client = FakeGemini([sketch(search=[{"q": " Kopalnia  Rudna ", "lang": "xx"}, {"q": ""}, "Szyb", {"q": "Mine", "lang": "en"}, {"q": "czwarte"}])])
+    assert ideas.sketch(client, RULES, "", None, [])[0]["search"] == [["Kopalnia Rudna", "pl"], ["Szyb", "pl"]]
+
+
+def test_whole_idea():
+    (idea,), client = write([full()])
+    assert idea["title"] == "Zjechałem 1300 metrów pod ziemię" and idea["length_s"] == 40
+    assert idea["first_second"] == {"frame": "Klatka rusza w dół", "sentence": "Jeśli lina puści…", "caption": "1300 METRÓW"}
+    assert [(s["from_s"], s["to_s"]) for s in idea["steps"]] == [(0, 2), (2, 40)]
+    assert idea["facts"] == [{"text": "Szyb ma 1300 metrów.", "quote": "Szyb ma głębokość 1300 metrów", "source_title": "Kopalnia", "source_url": MINE.url}]
+    assert MINE.text in client.asked[0] and "Pierwszy kadr pokazuje akcję?" in client.asked[0]
+
+
+@pytest.mark.parametrize("fact", [
+    {"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb jest głęboki na 1300 metrów"},      # zmyślony cytat
+    {"text": "Szyb ma 1500 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"},         # liczba nie z cytatu
+    {"text": "Szyb ma 1300 metrów.", "source": 2, "quote": "Szyb ma głębokość 1300 metrów"},         # cytat z innego tekstu
+    {"text": "Szyb ma 1300 metrów.", "source": 99, "quote": "Szyb ma głębokość 1300 metrów"},
+    {"text": "Szyb ma 1300 metrów.", "source": None, "quote": None},
+    {"text": "Szyb ma 1300 metrów."},
+])
+def test_fact_without_proof_has_no_link(fact):
+    (idea,), _ = write([full(facts=[fact])], found=[[MINE, CAVE]])
+    assert idea["facts"] == [{"text": fact["text"], "quote": "", "source_title": "", "source_url": ""}]
+
+
+def test_sources_are_numbered_through_all_ideas():
+    fact = {"text": "Przejście ma 25 cm.", "source": 2, "quote": "Najwęższe przejście ma 25 centymetrów szerokości"}
+    found, _ = write([full(1), full(2, title="Utknąłem", facts=[fact])], [sketch(), sketch("Utknąłem")], [[MINE], [CAVE]])
+    assert found[1]["facts"][0]["source_url"] == CAVE.url
+
+
+def test_checklist_points_come_from_the_file():
+    (idea,), _ = write([full()])
+    assert idea["checklist"] == [{"point": POINTS[0], "ok": True, "note": "Klatka w ruchu"}, {"point": POINTS[1], "ok": None, "note": ""},
+                                 {"point": POINTS[2], "ok": None, "note": "Znasz kanał"}]
+    assert ideas.write(FakeGemini([full()]), "zasady", [], [sketch()], [[MINE]])[0]["checklist"] == []
+
+
+@pytest.mark.parametrize("broken", [{"steps": []}, {"steps": "nie lista"}, {"title": " "}, {"first_second": None}])
+def test_unusable_idea_is_dropped_and_the_rest_stays(broken):
+    found, _ = write([{**full(1), **broken}, full(2, title="Utknąłem")], [sketch(), sketch("Utknąłem")], [[MINE], [CAVE]])
+    assert [i["title"] for i in found] == ["Utknąłem"]
+
+
+def test_nothing_usable_is_an_error():
+    with pytest.raises(ideas.NoIdeas):
+        write([{"title": "x"}])
+    with pytest.raises(ideas.NoIdeas):
+        ideas.sketch(FakeGemini([]), RULES, "", None, [])
+
+
+def test_broken_times_do_not_break_the_idea():
+    steps = [{"from_s": "0", "to_s": 3, "see": "A", "say": "B"}, {"from_s": 9, "to_s": 5, "see": "C"}, {"see": "bez czasu"}, {"from_s": 3, "to_s": 31, "say": "D"}]
+    (idea,), _ = write([full(steps=steps, length_s="czterdzieści")])
+    assert [(s["from_s"], s["to_s"], s["see"], s["say"]) for s in idea["steps"]] == [(0, 3, "A", "B"), (3, 31, "", "D")]
+    assert idea["length_s"] == 31
+
+
+def test_copied_text_has_everything():
+    facts = [{"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"}, {"text": "Bez dowodu."}]
+    text = ideas.as_text(write([full(facts=facts)])[0][0])
+    for part in ("Zjechałem 1300 metrów pod ziemię", "Wyczyn z jasnym celem", "40 s", "Klatka rusza w dół", "1300 METRÓW", "0:02–0:40", "Dno", "Jesteśmy.",
+                 "Najgłębszy szyb w kraju.", "Szyb ma 1300 metrów.", MINE.url, "Bez dowodu. (do sprawdzenia)", "Widać dno.", "Pierwszy kadr pokazuje akcję?"):
+        assert part in text
+    assert json.dumps(text)
