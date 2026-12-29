@@ -9,6 +9,7 @@ from .door import Door
 from .pipeline import pieces_length
 from .places import Places
 from .settings import SPEECH
+from .updates import Updates
 
 MODELS = {"model": "shorts_models", "ideas_model": "ideas_models"}
 FILM_FIELDS = ("id", "url", "title", "duration", "status", "progress", "message", "retry_at")
@@ -39,7 +40,7 @@ def choose_folder_window(prompt):
 
 class App:
     def __init__(self, places, settings, store, pipeline, thinker, downloader, *, reveal=reveal_in_finder, choose_folder=choose_folder_window,
-                 models=gemini.available, port=0, make_remote=None):
+                 models=gemini.available, port=0, make_remote=None, updates=None):
         """`make_remote(app)` robi serwer dla urządzeń z sieci. Bez niego program jest tylko dla tego Maca."""
         self.places, self.settings, self.store, self.port = places, settings, store, port
         self.devices, self.notifier = devices.Devices(store), notify.Notifier(settings, store)
@@ -47,6 +48,7 @@ class App:
             worker.tell = self.notifier.finished
         self.door = Door(lambda: make_remote(self), lambda: bool(make_remote) and bool(self.devices.all() or self.devices.code()), store)
         self.pipeline, self.thinker, self.downloader = pipeline, thinker, downloader
+        self.updates = updates or Updates(places, store, None)
         self._reveal, self._choose_folder, self._models = reveal, choose_folder, models
 
     # --- odczyt --------------------------------------------------------------------------------------------------
@@ -58,7 +60,7 @@ class App:
                        "has_file": bool(s["file"])} for s in self.store.shorts(film["id"])]
             films.append({**{k: film[k] for k in FILM_FIELDS}, "shorts": shorts})
         return {"version": VERSION, "disk": self.places.disk_name, "disk_ready": self.places.work_disk_ready(),
-                "problems": self._problems(films), "films": films}
+                "problems": self._problems(films), "films": films, "update": {k: v for k, v in self.updates.view().items() if k in ("ready", "news")}}
 
     def _problems(self, films):
         found = []
@@ -130,7 +132,14 @@ class App:
     def view_devices(self):
         return {"devices": self.devices.all(), "code": self.devices.code(), "addresses": network.addresses(self.port)}
 
+    def view_updates(self):
+        return self.updates.view()
+
     # --- zmiany --------------------------------------------------------------------------------------------------
+
+    def update_action(self, action):
+        {"check": self.updates.ask, "install": self.updates.install, "seen": self.updates.seen}[action]()
+        return self.updates.view()
 
     def add_films(self, body):
         return self.pipeline.add(text_of(body, "text"))
@@ -326,7 +335,7 @@ def text_of(body, name):
     return body[name]
 
 
-GET = {"/api/state": App.state, "/api/ideas": App.ideas, "/api/downloads": App.downloads, "/api/settings": App.view_settings, "/api/models": App.models, "/api/journal": App.journal,
+GET = {"/api/state": App.state, "/api/updates": App.view_updates, "/api/ideas": App.ideas, "/api/downloads": App.downloads, "/api/settings": App.view_settings, "/api/models": App.models, "/api/journal": App.journal,
        "/api/devices": App.view_devices, "/api/template": App.view_template}
 POST = [
     (r"/api/films", lambda app, body: app.add_films(body)),
@@ -339,6 +348,7 @@ POST = [
     (r"/api/links", lambda app, body: app.look_at_link(body)),
     (r"/api/downloads", lambda app, body: app.add_download(body)),
     (r"/api/downloads/(\d+)/(retry|remove|reveal)", lambda app, body, download, action: app.download_action(download, action)),
+    (r"/api/updates/(check|install|seen)", lambda app, body, action: app.update_action(action)),
     (r"/api/notify/test", lambda app, body: app.try_notifications()),
     (r"/api/devices/code", lambda app, body: app.show_code()),
     (r"/api/devices/(\d+)/remove", lambda app, body, device: app.remove_device(device)),

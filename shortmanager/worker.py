@@ -41,6 +41,11 @@ class Worker:
                     self._clean(job["id"])
         return True
 
+    @property
+    def working(self):
+        """Czy właśnie trwa jakiś krok. Praca, która czeka na swoją godzinę albo na dysk, się nie liczy."""
+        return self._current is not None
+
     def _forget(self, job_id, delete):
         """Usuwa pracę z listy. Gdy właśnie trwa, przerywa ją, a posprząta po niej wątek, który przy niej pracuje."""
         with self._lock:

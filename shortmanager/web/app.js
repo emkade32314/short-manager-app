@@ -161,13 +161,25 @@ function filmBlock(film) {
   return block;
 }
 
-let shown = "";
+let shown = "", runningVersion = null, shownNews = null;
+
+/** Po aktualizacji: strona ładuje się od nowa, bo ta w oknie należy jeszcze do starej wersji. */
+function noticeUpdate({ version, update }) {
+  if (runningVersion && runningVersion !== version) location.reload();
+  runningVersion = version;
+  if (update.news === shownNews) return;
+  shownNews = update.news;
+  $("news").replaceChildren(...(update.news ? [el("div", { className: "news" }, el("span", {}, `Program zaktualizował się do wersji ${update.news}.`),
+    el("button", { onclick: () => { openPage("settings"); $("history").open = true; $("history").scrollIntoView({ block: "center" }); seenNews(); } }, "Co nowego"),
+    el("button", { className: "plain", onclick: seenNews }, "Zamknij"))] : []));
+}
+const seenNews = () => act($("update-button"), "/api/updates/seen", {}, "update-note");
 
 function show(state) {
+  noticeUpdate(state);
   thisDevice = state.device;
   document.body.classList.toggle("remote", thisDevice !== null);
   $("disk").textContent = state.disk_ready ? `Dysk ${state.disk} podłączony` : "";
-  $("version").textContent = `Short Manager ${state.version}`;
   const fresh = JSON.stringify([state.problems, state.films]);
   if (fresh === shown) return;
   shown = fresh;
@@ -597,6 +609,22 @@ function showDevices(view) {
 $("show-code").addEventListener("click", () => change("devices-note", "/api/devices/code", {}, showDevices));
 const refreshDevices = async () => showDevices(await api("/api/devices"));
 
+/* aktualizacje */
+
+function showUpdates(view) {
+  $("version").textContent = `Short Manager ${view.version}`;
+  $("update-line").textContent = !view.can ? "Uruchomiony ze źródeł, więc sam się nie aktualizuje."
+    : view.note || (view.ready ? `Wersja ${view.ready} jest pobrana. Zainstaluje się sama, gdy przez 10 minut nic się nie będzie działo.`
+      : view.checked ? `Masz najnowszą wersję. Sprawdzone: ${day(view.checked)}.` : "");
+  $("update-changes").replaceChildren(...view.changes.map((text) => el("li", {}, text)));
+  $("update-button").hidden = !view.can;
+  $("update-button").textContent = view.ready ? "Zainstaluj teraz" : "Sprawdź teraz";
+  $("update-button").onclick = () => change("update-note", `/api/updates/${view.ready ? "install" : "check"}`, {}, showUpdates);
+  if (!$("history-list").children.length) $("history-list").replaceChildren(...view.history.flatMap((v) => [
+    el("b", {}, v.date ? `${v.version}, ${new Date(v.date).toLocaleDateString("pl-PL")}` : v.version), el("ul", {}, ...v.changes.map((text) => el("li", {}, text)))]));
+}
+const refreshUpdates = async () => showUpdates(await api("/api/updates"));
+
 /* powiadomienia i dziennik */
 
 $("add-notify").addEventListener("submit", async (event) => {
@@ -622,6 +650,7 @@ async function loadSettings() {
     ["folder-note", async () => showSettings(await api("/api/settings"))],
     ["template-note", async () => showTemplate(await api("/api/template"))],
     ["devices-note", refreshDevices],
+    ["update-note", refreshUpdates],
     ["notify-note", async () => showJournal((await api("/api/journal")).entries)],
     ["key-note", async () => {
       const { models } = await api("/api/models");
@@ -649,5 +678,6 @@ setInterval(() => {
   refresh();
   if (!$("reels").hidden) refreshIdeas();
   if (!$("downloader").hidden) refreshDownloads();
+  if (!$("settings").hidden) refreshUpdates().catch(() => {});
   if (!$("settings").hidden && codeShown) refreshDevices().catch(() => {});  // nowe urządzenie pojawia się samo
 }, 1500);

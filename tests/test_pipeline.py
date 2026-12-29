@@ -469,3 +469,12 @@ def test_list_shows_how_long_the_finished_reel_is(w):
     assert pieces_length(w.shorts()["DRUGA"]) == 40
     w.run()
     assert pieces_length(w.shorts()["DRUGA"]) == 33
+
+
+def test_working_means_a_step_is_running_now(w):
+    seen = []
+    w.steps.during = lambda step: seen.append(w.p.working)
+    w.steps.fail["moments"] = [gemini.GeminiBusy(retry_after=3600)]
+    w.p.add(URL)
+    w.run()
+    assert seen and all(seen) and w.film["status"] == "waiting" and not w.p.working  # czekanie na limit to nie praca

@@ -98,6 +98,7 @@ class Handler(BaseHTTPRequestHandler):
         raise Refused(404, "Nie ma takiej strony.")
 
     def _post(self):
+        self.app.updates.touched()
         body = self._body()
         for pattern, action in POST:
             if match := re.fullmatch(pattern, self.path):
@@ -198,6 +199,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_file(self, file):
         """Plik do zapisania na urządzeniu. Przerwane pobieranie rusza dalej, chyba że plik się w międzyczasie zmienił."""
+        self.app.updates.touched()
         with open(file, "rb") as source:
             facts = os.fstat(source.fileno())
             size, mark = facts.st_size, f'"{facts.st_size}-{facts.st_mtime_ns}"'

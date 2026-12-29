@@ -423,3 +423,29 @@ def test_switches_for_shorts(w):
         assert w.post("/api/settings", {name: "1"})[1][name] is True and w.settings.get(name) is True
     assert w.post("/api/settings", {"captions": ""})[1]["captions"] is False and w.settings.get("cut_silence") is True
     assert w.post("/api/settings", {"captions": "może"})[0] == 400 and w.settings.get("captions") is False
+
+
+def test_updates_on_the_screen(w):
+    view = w.get("/api/updates")[1]
+    assert view["can"] is False and view["version"] == w.get("/api/state")[1]["version"] == view["history"][0]["version"]
+    assert w.get("/api/state")[1]["update"] == {"ready": None, "news": None}
+    did = []
+    for action in ("ask", "install", "seen"):
+        setattr(w.app.updates, action, lambda action=action: did.append(action))
+    for path in ("check", "install", "seen"):
+        assert w.post(f"/api/updates/{path}")[1]["version"] == view["version"]
+    assert did == ["ask", "install", "seen"] and w.post("/api/updates/inne")[0] == 404
+
+
+def test_clicks_and_file_downloads_postpone_the_update_but_the_screen_does_not(w, tmp_path):
+    touched = []
+    w.app.updates.touched = lambda: touched.append(1)
+    for path in ("/", "/api/state", "/api/settings", "/api/updates"):
+        w.get(path)
+    assert not touched
+    w.post("/api/settings", {"captions": "1"})
+    assert len(touched) == 1
+    file = tmp_path / "rolka.mp4"
+    file.write_bytes(b"film")
+    w.get(f"/api/shorts/{w.film_with_reel(file=str(file))}/file")
+    assert len(touched) == 2

@@ -30,6 +30,11 @@ def test_own_node_goes_first(tmp_path, monkeypatch):
     assert youtube.options()["js_runtimes"] == {"node": {"path": str(tmp_path / "node")}}
 
 
+def test_after_an_update_the_app_gets_only_its_own_arguments():
+    from shortmanager.__main__ import app_arguments
+    assert app_arguments(["--no-browser", "--with-app", "--port", "8771", "--support", "/x y"]) == ["--port", "8771", "--support", "/x y"]
+
+
 def answers(port):
     try:
         return urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=1).status == 200

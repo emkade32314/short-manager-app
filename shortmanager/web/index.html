@@ -17,6 +17,7 @@
     <span class="quiet disk" id="disk"></span>
   </nav>
   <div id="problems" role="status"></div>
+  <div id="news" role="status"></div>
 
   <main>
     <section id="shorts">
@@ -170,7 +171,16 @@
           <div class="grow"><b>Dziennik błędów</b><div id="journal"></div></div>
           <a class="button" href="/api/report" download>Zapisz raport</a>
         </div>
-        <p class="quiet" id="version"></p>
+        <div class="row top updates">
+          <div class="grow">
+            <b id="version"></b>
+            <span class="quiet" id="update-line" role="status"></span>
+            <ul id="update-changes"></ul>
+            <details id="history"><summary>Lista zmian</summary><div id="history-list"></div></details>
+            <p class="note bad" id="update-note" role="alert"></p>
+          </div>
+          <button id="update-button" hidden></button>
+        </div>
       </div>
     </section>
   </main>

@@ -59,6 +59,11 @@ b { font-weight: 500; }
 .problem { display: flex; gap: 12px; align-items: center; padding: 10px 20px; background: var(--wait-soft); color: var(--wait); border-bottom: 1px solid var(--line); }
 .problem span { flex: 1; }
 .problem button { background: none; border-color: currentColor; }
+.news { display: flex; gap: 12px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line); }
+.news span { flex: 1; }
+.updates ul { margin: 6px 0 12px; padding-left: 20px; }
+.updates ul:empty { display: none; }
+.updates summary { border: 0; padding: 6px 0; font-weight: 400; color: var(--quiet); font-size: 13px; }
 
 #found { display: flex; gap: 16px; align-items: flex-start; margin-top: 18px; }
 #found img { width: 168px; max-height: 220px; object-fit: contain; border-radius: 8px; background: var(--chosen); }

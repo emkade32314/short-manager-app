@@ -13,12 +13,13 @@ from .awake import Awake, reason
 from .downloader import Downloader
 from .gemini import Clients
 from .pipeline import Pipeline
-from .places import Places, first_work_folder
+from .places import Places, bundle, first_work_folder
 from .server import make_server
 from .settings import Settings, import_from_old
 from .steps import Steps
 from .store import Store
 from .thinker import Thinker
+from .updates import LATEST, Updates
 
 SUPPORT = Path.home() / "Library/Application Support/Short Manager 1"
 OLD_PROGRAM = Path("/Applications/ShortManager")
@@ -32,6 +33,11 @@ def follow(parent, stop):
     stop()
 
 
+def app_arguments(arguments):
+    """Argumenty samej aplikacji, bez tych, które dokłada sama, żeby po aktualizacji ruszyła tak samo."""
+    return [a for a in arguments if a not in ("--with-app", "--no-browser")]
+
+
 def main():
     parent = os.getppid()
     parser = argparse.ArgumentParser(prog="shortmanager")
@@ -39,6 +45,7 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="nie otwieraj przeglądarki")
     parser.add_argument("--support", type=Path, default=SUPPORT, help="folder z ustawieniami i stanem (osobny do prób)")
     parser.add_argument("--with-app", action="store_true", help="zakończ się razem z aplikacją, która uruchomiła program")
+    parser.add_argument("--updates", default=LATEST, help="skąd brać nowe wersje (inne miejsce do prób)")
     options = parser.parse_args()
 
     support = options.support.resolve()
@@ -56,9 +63,12 @@ def main():
     downloader = Downloader(places, settings, store, steps.online)
     workers = (pipeline, thinker, downloader)
 
+    updates = Updates(places, store, bundle() if options.with_app else None, working=lambda: any(worker.working for worker in workers), port=options.port,
+                      args=app_arguments(sys.argv[1:]), parent=parent, latest=options.updates)
+
     address = f"http://127.0.0.1:{options.port}/"
     try:
-        app = App(places, settings, store, *workers, port=options.port, make_remote=lambda app: make_server(app, options.port, remote=True))
+        app = App(places, settings, store, *workers, port=options.port, updates=updates, make_remote=lambda app: make_server(app, options.port, remote=True))
         server = make_server(app, options.port)
     except OSError:  # port zajęty, czyli program już działa
         print(f"Program już działa: {address}")
@@ -73,7 +83,7 @@ def main():
         threading.Thread(target=follow, args=(parent, stop), daemon=True).start()
 
     app.door.sync()  # podłączone wcześniej urządzenia mogą wejść od razu
-    helpers = (*workers, app.notifier, Awake(lambda: reason(store.busy(), app.door.is_open)))
+    helpers = (*workers, app.notifier, updates, Awake(lambda: reason(store.busy(), app.door.is_open)))
     for helper in helpers:
         helper.start()
     print(f"Short Manager działa: {address}", flush=True)
