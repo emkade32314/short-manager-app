@@ -10,8 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import gemini, media
+from .places import TOOLS
 
-HELPER = str(Path(__file__).resolve().parent.parent / "bin" / "helper")
+HELPER = str(TOOLS / "helper")
 MIN_FACE = 0.14                        # najmniejsza wysokość twarzy względem kadru
 MIN_SCORE = 8
 FRAME_WIDTH = 960                      # tyle wystarcza, żeby małe twarze były wyraźne na zbliżeniu

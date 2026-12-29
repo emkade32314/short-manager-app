@@ -1,8 +1,10 @@
 """Start programu: python -m shortmanager"""
 import argparse
+import os
 import signal
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -11,7 +13,7 @@ from .awake import Awake, reason
 from .downloader import Downloader
 from .gemini import Clients
 from .pipeline import Pipeline
-from .places import Places
+from .places import Places, first_work_folder
 from .server import make_server
 from .settings import Settings, import_from_old
 from .steps import Steps
@@ -23,18 +25,27 @@ OLD_PROGRAM = Path("/Applications/ShortManager")
 PORT = 8770
 
 
+def follow(parent, stop):
+    """Kończy program, gdy zniknie aplikacja, która go uruchomiła, nawet gdy zniknęła nagle."""
+    while os.getppid() == parent != 1:
+        time.sleep(0.5)
+    stop()
+
+
 def main():
+    parent = os.getppid()
     parser = argparse.ArgumentParser(prog="shortmanager")
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--no-browser", action="store_true", help="nie otwieraj przeglądarki")
     parser.add_argument("--support", type=Path, default=SUPPORT, help="folder z ustawieniami i stanem (osobny do prób)")
+    parser.add_argument("--with-app", action="store_true", help="zakończ się razem z aplikacją, która uruchomiła program")
     options = parser.parse_args()
 
     support = options.support.resolve()
     support.mkdir(parents=True, exist_ok=True)
     settings = Settings(support / "ustawienia.json")
     if not settings.get("work_folder"):
-        settings.update({"work_folder": str(Path(__file__).resolve().parents[2] / "dane")})
+        settings.update({"work_folder": str(first_work_folder())})
     places = Places(support, Path(settings.get("work_folder")))
     places.ensure()
     import_from_old(settings, places, OLD_PROGRAM)
@@ -58,6 +69,8 @@ def main():
         threading.Thread(target=server.shutdown, daemon=True).start()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    if options.with_app:
+        threading.Thread(target=follow, args=(parent, stop), daemon=True).start()
 
     app.door.sync()  # podłączone wcześniej urządzenia mogą wejść od razu
     helpers = (*workers, app.notifier, Awake(lambda: reason(store.busy(), app.door.is_open)))

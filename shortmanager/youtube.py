@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
 
-from . import media
+from . import media, places
 
 HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 NOT_ORIGINAL = re.compile(r"dubb|descriptive|lektor|audiodeskrypc", re.I)
@@ -102,10 +102,16 @@ def stream_size(stream, duration):
     return int(known or (stream.get("tbr") or stream.get("abr") or 0) * 1000 / 8 * (duration or 0))
 
 
+def _node():
+    """Node jest potrzebny do YouTube. Aplikacja uruchomiona z ikony nie widzi tego z systemu, więc ma własny."""
+    own = places.TOOLS / "node"
+    return {"path": str(own)} if own.exists() else {}
+
+
 def options(**extra):
     """Wspólne ustawienia yt-dlp: bez list odtwarzania i bez napisów."""
     return {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "retries": 5, "fragment_retries": 10,
-            "js_runtimes": {"node": {}}, "ffmpeg_location": media.FFMPEG, "writesubtitles": False,
+            "js_runtimes": {"node": _node()}, "ffmpeg_location": media.FFMPEG, "writesubtitles": False,
             "writeautomaticsub": False, **extra}
 
 

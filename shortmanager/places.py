@@ -3,6 +3,19 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+PROGRAM = Path(__file__).resolve().parent.parent
+TOOLS = PROGRAM / "bin"  # ffmpeg, helper i Node dołączone do programu
+
+
+def bundle(file=__file__):
+    """Aplikacja .app, w której leży program. None, gdy działa wprost ze źródeł."""
+    return next((folder for folder in Path(file).resolve().parents if folder.suffix == ".app"), None)
+
+
+def first_work_folder():
+    """Gdzie trzymać filmy, zanim ktoś wybierze folder w Ustawieniach. Aplikacji nie wolno rosnąć ani znikać razem z nimi."""
+    return Path.home() / "Movies/Short Manager" if bundle() else PROGRAM.parent / "dane"
+
 
 def volume_ready(path):
     """Czy dysk, na którym leży ścieżka, jest podłączony. Niczego nie tworzy.

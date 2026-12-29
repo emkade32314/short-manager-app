@@ -5,7 +5,9 @@ from array import array
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-FFMPEG = str(Path(__file__).resolve().parent.parent / "bin" / "ffmpeg")
+from .places import TOOLS
+
+FFMPEG = str(TOOLS / "ffmpeg")
 
 
 class MediaError(Exception):
