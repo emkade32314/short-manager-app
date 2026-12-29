@@ -1,0 +1,69 @@
+"""Praca z plikami wideo przez ffmpeg."""
+import re
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+FFMPEG = str(Path(__file__).resolve().parent.parent / "bin" / "ffmpeg")
+
+
+class MediaError(Exception):
+    """ffmpeg nie poradził sobie z plikiem."""
+
+
+class Cancelled(Exception):
+    """Praca przerwana na życzenie (usunięty film albo zamykany program)."""
+
+
+def run_ffmpeg(args, *, duration=None, progress=None, cwd=None):
+    """Uruchamia ffmpeg. Postęp (0..1) jest liczony z czasu gotowego filmu.
+
+    `progress` może rzucić Cancelled: wtedy ffmpeg jest zatrzymywany.
+    """
+    cmd = [FFMPEG, "-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *args]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd) as proc:
+        with ThreadPoolExecutor(1) as pool:
+            errors = pool.submit(proc.stderr.read)
+            try:
+                for line in proc.stdout:
+                    if progress and duration and line.startswith("out_time_us=") and line[12:].strip().isdigit():
+                        progress(min(1.0, int(line[12:]) / 1e6 / duration))
+            except BaseException:
+                proc.kill()
+                raise
+            stderr = errors.result()
+        if proc.wait():
+            raise MediaError(stderr.strip()[-1500:] or f"ffmpeg zakończył się kodem {proc.returncode}")
+
+
+def probe(path):
+    """Podstawowe dane pliku. Czyta nagłówek przez ffmpeg, bo ffprobe nie jest dołączony."""
+    text = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(path)], capture_output=True, text=True).stderr
+    length = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
+    stream = re.search(r"Stream #.*Video: (\w+).*?, (\d{2,5})x(\d{2,5})", text)
+    if not length or not stream:
+        raise MediaError(f"To nie jest czytelny plik wideo: {text.strip()[-300:]}")
+    hours, minutes, seconds = length.groups()
+    fps = re.search(r"([\d.]+) fps", text)
+    return {
+        "duration": int(hours) * 3600 + int(minutes) * 60 + float(seconds),
+        "video_codec": stream[1], "width": int(stream[2]), "height": int(stream[3]),
+        "fps": float(fps[1]) if fps else 25.0,
+        "has_audio": bool(re.search(r"Stream #.*Audio:", text)),
+    }
+
+
+def frames(video, times, out_dir, width=640):
+    """Klatki JPEG z podanych sekund. Sekundy poza filmem są pomijane."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    def grab(second):
+        target = out_dir / f"{second:010.2f}.jpg"
+        cmd = [FFMPEG, "-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{second:.3f}", "-i", str(video),
+               "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "4", str(target)]
+        subprocess.run(cmd, capture_output=True)
+        return second, target
+
+    with ThreadPoolExecutor(4) as pool:
+        return {second: path for second, path in pool.map(grab, times) if path.exists() and path.stat().st_size}

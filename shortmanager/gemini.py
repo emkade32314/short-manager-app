@@ -1,0 +1,141 @@
+"""Rozmowa z Gemini: kilka kluczy, kilka modeli i spokojne przechodzenie między nimi, gdy kończy się limit."""
+import base64
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
+DEFAULT_MODELS = ["gemini-4-helium", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash",
+                  "gemini-3-flash-preview", "gemini-3.5-flash-lite"]
+PAUSES = (20, 60)          # przerwy między kolejnymi obejściami wszystkich modeli
+LONG_QUOTA = 3600          # limit bez podanego czasu to zwykle limit dzienny: wracamy do niego co godzinę
+MIME = {".png": "image/png", ".webp": "image/webp"}
+
+
+class GeminiError(Exception):
+    """Gemini odrzuciło zapytanie albo odpowiedziało czymś, czego nie da się odczytać."""
+
+
+class GeminiKeyError(GeminiError):
+    """Brak klucza albo Gemini go nie przyjmuje."""
+
+
+class GeminiBusy(GeminiError):
+    """Limity się skończyły lub serwery są przeciążone. Warto wrócić za `retry_after` sekund."""
+
+    def __init__(self, retry_after):
+        self.retry_after = retry_after
+        super().__init__("Gemini jest teraz zajęte albo skończył się limit na kluczu.")
+
+
+def text(content):
+    return {"text": content}
+
+
+def image(path):
+    path = Path(path)
+    return {"inlineData": {"mimeType": MIME.get(path.suffix.lower(), "image/jpeg"),
+                           "data": base64.b64encode(path.read_bytes()).decode()}}
+
+
+def youtube_clip(url, start, end, fps=1):
+    return {"fileData": {"fileUri": url, "mimeType": "video/mp4"},
+            "videoMetadata": {"startOffset": f"{int(start)}s", "endOffset": f"{int(end)}s", "fps": fps}}
+
+
+def parse_json(raw):
+    """JSON z odpowiedzi, także w bloku markdown albo z dopiskiem przed lub po nim."""
+    start = re.search(r"[\[{]", raw)
+    if not start:
+        raise ValueError("brak JSON w odpowiedzi")
+    return json.JSONDecoder().raw_decode(raw[start.start():])[0]
+
+
+def _http(url, headers, body, timeout):
+    request = urllib.request.Request(url, data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        try:
+            return error.code, json.load(error)
+        except ValueError:
+            return error.code, {}
+
+
+def _retry_delay(answer):
+    for detail in answer.get("error", {}).get("details", []):
+        match = re.fullmatch(r"([\d.]+)s", detail.get("retryDelay") or "")
+        if match:
+            return float(match[1])
+    return LONG_QUOTA
+
+
+class Gemini:
+    def __init__(self, keys, models=None, transport=_http, sleep=time.sleep, clock=time.time):
+        self.keys, self.models = list(keys), list(models or DEFAULT_MODELS)
+        self._transport, self._sleep, self._clock = transport, sleep, clock
+        self._resting = {}  # (model, klucz) -> kiedy limit się odnowi
+
+    def ask(self, parts, *, resolution=None, temperature=0.2, timeout=120, skip_models=()):
+        """Zwraca (odpowiedź jako dane, nazwa modelu)."""
+        if not self.keys:
+            raise GeminiKeyError("Brak klucza Gemini. Wklej go w Ustawieniach.")
+        config = {"responseMimeType": "application/json", "temperature": temperature}
+        if resolution:
+            config["mediaResolution"] = f"MEDIA_RESOLUTION_{resolution}"
+        body = json.dumps({"contents": [{"parts": parts}], "generationConfig": config}).encode()
+        models = [m for m in self.models if m not in skip_models] or self.models
+
+        for pause in (*PAUSES, None):
+            overloaded, refusal, bad_keys = False, None, set()
+            for model in models:
+                for key in self.keys:
+                    if key in bad_keys or self._resting.get((model, key), 0) > self._clock():
+                        continue
+                    try:
+                        status, answer = self._transport(URL.format(model), {"x-goog-api-key": key, "Content-Type": "application/json"},
+                                                         body, timeout)
+                    except OSError:
+                        overloaded = True
+                        break
+                    message = str(answer.get("error", {}).get("message", ""))
+                    if status == 200:
+                        try:
+                            return self._read(answer), model
+                        except ValueError as error:
+                            refusal = f"{model}: nieczytelna odpowiedź ({error})"
+                            break
+                    if status == 429:
+                        self._resting[model, key] = self._clock() + _retry_delay(answer)
+                    elif status in (401, 403) or "api key" in message.lower():
+                        bad_keys.add(key)
+                    elif status >= 500:
+                        overloaded = True
+                        break
+                    else:
+                        if status != 404:
+                            refusal = f"{model}: {message[:300] or status}"
+                        break
+            if len(bad_keys) == len(self.keys):
+                raise GeminiKeyError("Gemini nie przyjmuje klucza. Sprawdź go w Ustawieniach.")
+            if not overloaded:
+                break
+            if pause:
+                self._sleep(pause)
+
+        waits = [until - self._clock() for (model, _), until in self._resting.items() if model in models and until > self._clock()]
+        if overloaded or waits:
+            raise GeminiBusy(min(waits, default=300) if not overloaded else 300)
+        raise GeminiError(refusal or "Żaden z wybranych modeli Gemini nie jest dostępny.")
+
+    @staticmethod
+    def _read(answer):
+        candidates = answer.get("candidates") or [{}]
+        texts = [p["text"] for p in (candidates[0].get("content") or {}).get("parts") or [] if p.get("text") and not p.get("thought")]
+        if not texts:
+            raise ValueError(candidates[0].get("finishReason") or answer.get("promptFeedback") or "pusta")
+        return parse_json("".join(texts))
