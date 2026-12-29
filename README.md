@@ -10,7 +10,9 @@ Aplikacja na Maca, która z linku do filmu na YouTube robi gotowe pionowe rolki:
 
 Poza tym podsuwa pomysły na reelsy według własnych wytycznych i pobiera filmy albo sam dźwięk z YouTube, TikToka, Instagrama i Facebooka. Czego nie ma w zwykłym MP4 (H.264), na przykład 4K w AV1, to zamienia po pobraniu.
 
-Wersja 1.0.0 jest w budowie. Gotowe są shorty, reelsy i Downloader. Dojdą obsługa z innych urządzeń oraz aplikacja z automatycznymi aktualizacjami. Gotowe wydania pojawią się w zakładce Releases.
+Ten sam program otwiera się też na telefonie i drugim komputerze: w Ustawieniach, Urządzeniach pokazuje się jednorazowy kod, a urządzenie zostaje zapamiętane. Dopóki żadne nie jest podłączone, program słucha tylko na tym Macu. Nie wystawiaj go do internetu, poza domem użyj Tailscale.
+
+Wersja 1.0.0 jest w budowie. Gotowe są shorty, reelsy, Downloader, Ustawienia i obsługa z innych urządzeń. Dojdą napisy, wycinanie ciszy i wyciszanie przekleństw oraz aplikacja z automatycznymi aktualizacjami. Gotowe wydania pojawią się w zakładce Releases.
 
 ## Uruchomienie ze źródeł
 
@@ -21,7 +23,7 @@ sh build_helper.sh
 uv run python -m shortmanager
 ```
 
-Plik `ffmpeg` musi leżeć w `bin/`. Ekran otwiera się pod adresem `http://127.0.0.1:8770/` i jest dostępny tylko z tego Maca.
+Plik `ffmpeg` musi leżeć w `bin/`. Ekran otwiera się pod adresem `http://127.0.0.1:8770/`.
 
 Testy: `uv run python -m pytest`. Testy z prawdziwym After Effects są osobno w `tests/live/`.
 

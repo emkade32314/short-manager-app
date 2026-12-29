@@ -1,4 +1,5 @@
 """Powiadomienia na telefon przez aplikację ntfy albo Bark."""
+import http.client
 import json
 import re
 import threading
@@ -12,6 +13,7 @@ from . import network
 from .store import hide_paths, scrub
 
 BARK = "api.day.app"
+EXPECTED = "To nie jest adres z aplikacji ntfy ani Bark. Wygląda tak: https://ntfy.sh/nazwa albo https://api.day.app/klucz."
 AGAIN = 60      # co ile sekund ponawiać, gdy nie ma internetu
 TRIES = 120     # po dwóch godzinach wiadomość nikogo już nie obchodzi
 LONG = 180      # krótszą pracę człowiek widzi na ekranie
@@ -32,12 +34,16 @@ class Later(Exception):
 def address(text):
     """Adres z aplikacji ntfy albo Bark w jednej, krótkiej postaci."""
     text = text.strip()
-    parts = urllib.parse.urlsplit(text if "://" in text else f"https://{text}")
+    try:
+        parts = urllib.parse.urlsplit(text if "://" in text else f"https://{text}")
+        parts.port  # zły numer portu to też zły adres
+    except ValueError:
+        raise BadAddress(EXPECTED) from None
     path = [p for p in parts.path.split("/") if p]
     where = parts.netloc.lower()
     safe = parts.scheme == "https" or (parts.scheme == "http" and network.own_name(where))
     if not safe or not where or "." not in where or "@" in where or not path or not re.fullmatch(r"[\w-]{1,64}", path[0], re.ASCII) or (len(path) > 1 and where != BARK):
-        raise BadAddress("To nie jest adres z aplikacji ntfy ani Bark. Wygląda tak: https://ntfy.sh/nazwa albo https://api.day.app/klucz.")
+        raise BadAddress(EXPECTED)
     return f"{parts.scheme}://{where}/{path[0]}"
 
 
@@ -59,7 +65,7 @@ def post(url, body):
         urllib.request.urlopen(request, timeout=15).close()
     except urllib.error.HTTPError as error:
         raise (Later if error.code in (408, 429) or error.code >= 500 else Rejected)(f"odpowiedź {error.code}") from error
-    except OSError as error:
+    except (OSError, http.client.HTTPException) as error:
         raise Later("brak połączenia") from error
 
 

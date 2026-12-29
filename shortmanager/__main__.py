@@ -7,7 +7,7 @@ import webbrowser
 from pathlib import Path
 
 from .app import App
-from .awake import Awake
+from .awake import Awake, reason
 from .downloader import Downloader
 from .gemini import Clients
 from .pipeline import Pipeline
@@ -60,7 +60,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     app.door.sync()  # podłączone wcześniej urządzenia mogą wejść od razu
-    helpers = (*workers, app.notifier, Awake(lambda: app.door.is_open or store.busy()))
+    helpers = (*workers, app.notifier, Awake(lambda: reason(store.busy(), app.door.is_open)))
     for helper in helpers:
         helper.start()
     print(f"Short Manager działa: {address}", flush=True)

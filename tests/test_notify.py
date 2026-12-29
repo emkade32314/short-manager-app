@@ -18,7 +18,7 @@ def test_address_is_recognised(typed, kept):
     assert address(typed) == kept
 
 
-@pytest.mark.parametrize("typed", ["", "abc", "https://ntfy.sh", "https://ntfy.sh/a/b", "ftp://ntfy.sh/a", "http://ntfy.sh/temat", "https://ja:haslo@ntfy.sh/a", "https://api.day.app/", "https://ntfy.sh/zły temat"])
+@pytest.mark.parametrize("typed", ["", "abc", "https://ntfy.sh", "https://ntfy.sh/a/b", "ftp://ntfy.sh/a", "http://ntfy.sh/temat", "https://ja:haslo@ntfy.sh/a", "https://api.day.app/", "https://ntfy.sh/zły temat", "https://ntfy.sh:abc/a", "https://[::1/a"])
 def test_wrong_address_is_refused(typed):
     with pytest.raises(BadAddress):
         address(typed)
@@ -157,3 +157,13 @@ def test_notifications_turned_off_in_the_old_program_stay_off(places, tmp_path):
     settings = Settings(places.settings_file)
     import_from_old(settings, places, old)
     assert settings.get("notify_targets") == []
+
+
+def test_strange_answer_does_not_stop_the_rest(monkeypatch):
+    import http.client
+
+    def strange(*args, **kw):
+        raise http.client.BadStatusLine("?")
+    monkeypatch.setattr(notify.urllib.request, "urlopen", strange)
+    with pytest.raises(Later):
+        notify.post("https://ntfy.sh", {})

@@ -255,3 +255,15 @@ def test_background_thread_starts_and_stops(w):
         time.sleep(0.01)
     w.t.stop()
     assert w.titles() == ["Utknąłem", "Drugi"] and not w.t._thread.is_alive()
+
+
+def test_end_and_trouble_are_announced(w):
+    told = []
+    w.t.tell = lambda job, title, text: told.append((title, text))
+    w.t.ask("jaskinie")
+    w.run()
+    assert told == [("Pomysły gotowe", "jaskinie")]
+    w.places.guidelines.unlink()
+    w.t.ask("")
+    w.run()
+    assert len(told) == 2 and told[1][0] == "Pomysły nie powstały" and "pliku" in told[1][1]

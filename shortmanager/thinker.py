@@ -123,6 +123,7 @@ class Thinker(Worker):
         attempts = self.store.idea_job(job["id"])["attempts"] + 1
         if isinstance(error, FOR_THE_USER):
             self.store.update_idea_job(job["id"], status="error", message=str(error))
+            self.tell(job, "Pomysły nie powstały", str(error))
         elif isinstance(error, gemini.GeminiError) and not self._online():
             self._wait(job, 60, "Brak internetu. Praca ruszy sama.")
         elif isinstance(error, gemini.GeminiBusy):
