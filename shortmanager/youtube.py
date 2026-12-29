@@ -122,10 +122,11 @@ def inspect(url):
     return info, video, audio
 
 
-def download(url, dest_dir, progress=lambda done: None):
+def download(url, dest_dir, progress=lambda done: None, tell=lambda **facts: None):
     """Pobiera film do `dest_dir/<id>.mp4`. Zerwane pobieranie rusza od miejsca, w którym stanęło."""
     dest_dir = Path(dest_dir)
     info, video, audio = inspect(url)
+    tell(title=info.get("title") or info["id"], duration=info.get("duration"))
     size = stream_size(video, info.get("duration")) + stream_size(audio, info.get("duration"))
     free = shutil.disk_usage(dest_dir).free
     needed = size * 2.2 + 2e9
