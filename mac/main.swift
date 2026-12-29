@@ -103,9 +103,10 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         makeWindow()
         message("Uruchamiam program")
         engine.stopped = { [self] why in
+            let worked = loaded
             loaded = false
             message("Program się nie uruchomił", why)
-            show()
+            if worked || !afterUpdate { show() }  // nieudaną aktualizację zaraz cofnie podmien.sh
         }
         engine.start()
         look()

@@ -673,11 +673,13 @@ async function loadSettings() {
 /* --- start --- */
 
 refresh().then(() => openPage(["reels", "downloader", "settings"].find((p) => `#${p}` === location.hash) || "shorts"));
-setInterval(() => {
+function keepFresh() {
   if (document.hidden) return;
   refresh();
   if (!$("reels").hidden) refreshIdeas();
   if (!$("downloader").hidden) refreshDownloads();
   if (!$("settings").hidden) refreshUpdates().catch(() => {});
   if (!$("settings").hidden && codeShown) refreshDevices().catch(() => {});  // nowe urządzenie pojawia się samo
-}, 1500);
+}
+setInterval(keepFresh, 1500);
+document.addEventListener("visibilitychange", keepFresh);  // odsłonięte okno nie pokazuje starego stanu
