@@ -1,6 +1,7 @@
 """Praca z plikami wideo przez ffmpeg."""
 import re
 import subprocess
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -53,17 +54,50 @@ def probe(path):
     }
 
 
-def frames(video, times, out_dir, width=640):
-    """Klatki JPEG z podanych sekund. Sekundy poza filmem są pomijane."""
+def frames(video, times, out_dir, width=640, crop=None):
+    """Klatki JPEG z podanych sekund, opcjonalnie przycięte. Sekundy poza filmem są pomijane."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    look = (f"crop={crop}," if crop else "") + f"scale={width}:-2"
 
     def grab(second):
         target = out_dir / f"{second:010.2f}.jpg"
         cmd = [FFMPEG, "-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{second:.3f}", "-i", str(video),
-               "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "4", str(target)]
+               "-frames:v", "1", "-vf", look, "-q:v", "4", str(target)]
         subprocess.run(cmd, capture_output=True)
         return second, target
 
     with ThreadPoolExecutor(4) as pool:
         return {second: path for second, path in pool.map(grab, times) if path.exists() and path.stat().st_size}
+
+
+def overview(video, out_dir, every=5.0, width=640, crop=None):
+    """Klatki z całego filmu, mniej więcej co `every` sekund, w jednym szybkim przebiegu: {sekunda: plik}.
+
+    Bierze tylko klatki kluczowe, więc sekundy są takie, jakie wypadną, a nie co do ułamka równe.
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    look = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{every})'," + (f"crop={crop}," if crop else "") + f"scale={width}:-2,showinfo"
+    cmd = [FFMPEG, "-y", "-hide_banner", "-nostdin", "-nostats", "-skip_frame", "nokey", "-i", str(video), "-an", "-vf", look,
+           "-fps_mode", "passthrough", "-q:v", "4", str(out_dir / "p%06d.jpg")]
+    log = subprocess.run(cmd, capture_output=True, text=True, errors="replace").stderr
+    times = [round(float(t), 3) for t in re.findall(r"Parsed_showinfo.*?pts_time:\s*([\d.]+)", log)]
+    files = {t: out_dir / f"p{number:06d}.jpg" for number, t in enumerate(times, 1)}
+    return {t: path for t, path in files.items() if path.exists()}
+
+
+def quietest(video, start, end, default=None):
+    """Najcichsza chwila w przedziale: tam cięcie nie rozrywa słowa. Bez dźwięku oddaje `default` albo środek."""
+    start = max(0.0, start)
+    rate, step = 8000, 200  # próbki 8 kHz, okna po 25 ms
+    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(video),
+           "-map", "0:a:0?", "-ac", "1", "-ar", str(rate), "-f", "s16le", "pipe:1"]
+    raw = subprocess.run(cmd, capture_output=True).stdout
+    samples = array("h", raw[:len(raw) // 2 * 2])
+    levels = [sum(s * s for s in samples[i:i + step]) for i in range(0, len(samples) - step + 1, step)]
+    middle = (start + end) / 2 if default is None else default
+    if len(levels) < 3:
+        return middle
+    smooth = {start + (i + 0.5) * step / rate: sum(levels[max(0, i - 1):i + 2]) for i in range(len(levels))}
+    return round(min(smooth, key=lambda t: (smooth[t], abs(t - middle))), 3)

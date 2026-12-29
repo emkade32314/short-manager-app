@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from shortmanager.gemini import Gemini, GeminiBusy, GeminiError, GeminiKeyError, image, parse_json, text
+from shortmanager.gemini import Gemini, GeminiBusy, GeminiError, GeminiKeyError, as_list, image, parse_json, text
 
 OK = (200, {"candidates": [{"content": {"parts": [{"text": "myślę", "thought": True}, {"text": '{"ok": 1}'}]}}]})
 BUSY = (503, {"error": {"message": "high demand"}})
@@ -77,6 +77,24 @@ def test_overload_everywhere_gives_up_politely():
     assert fake.slept == [20, 60]
 
 
+def test_hanging_model_is_left_alone_for_a_while():
+    now = [0.0]
+    fake = Fake(lambda model, key: TimeoutError() if model == "m1" else OK)
+    g = client(fake, clock=lambda: now[0])
+    assert g.ask([text("x")])[1] == g.ask([text("x")])[1] == "m2"
+    assert [m for m, _ in fake.calls] == ["m1", "m2", "m2"]
+    now[0] = 301
+    g.ask([text("x")])
+    assert [m for m, _ in fake.calls][3:] == ["m1", "m2"]
+
+
+def test_overloaded_models_are_tried_when_nothing_else_is_left():
+    fake = Fake([BUSY, OK, quota("40s"), OK])
+    g = client(fake)
+    g.ask([text("x")])
+    assert g.ask([text("x")])[1] == "m1"
+
+
 def test_no_network_is_busy_not_error():
     with pytest.raises(GeminiBusy):
         client(Fake(lambda *_: OSError("brak sieci"))).ask([text("x")])
@@ -127,3 +145,7 @@ def test_image_part(tmp_path):
     p = tmp_path / "a.png"
     p.write_bytes(b"abc")
     assert image(p) == {"inlineData": {"mimeType": "image/png", "data": "YWJj"}}
+
+
+def test_list_packed_in_an_object():
+    assert as_list({"moments": [1]}) == [1] and as_list([1]) == [1] and as_list({"a": 2}) == [] and as_list(None) == []

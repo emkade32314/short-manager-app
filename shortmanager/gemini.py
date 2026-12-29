@@ -10,7 +10,10 @@ from pathlib import Path
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 DEFAULT_MODELS = ["gemini-4-helium", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash",
                   "gemini-3-flash-preview", "gemini-3.5-flash-lite"]
+# Do porównywania twarzy wystarcza szybki model. Mocniejsze mają na darmowym kluczu 20 zapytań dziennie, więc idą na film.
+FACE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", *DEFAULT_MODELS[:-1]]
 PAUSES = (20, 60)          # przerwy między kolejnymi obejściami wszystkich modeli
+AVOID_SLOW = 300           # tyle omijamy model, który jest przeciążony albo nie odpowiada
 LONG_QUOTA = 3600          # limit bez podanego czasu to zwykle limit dzienny: wracamy do niego co godzinę
 MIME = {".png": "image/png", ".webp": "image/webp"}
 
@@ -54,6 +57,13 @@ def parse_json(raw):
     return json.JSONDecoder().raw_decode(raw[start.start():])[0]
 
 
+def as_list(answer):
+    """Tablica z odpowiedzi, także gdy model zapakował ją w obiekt."""
+    if isinstance(answer, dict):
+        answer = next((v for v in answer.values() if isinstance(v, list)), [])
+    return answer if isinstance(answer, list) else []
+
+
 def _http(url, headers, body, timeout):
     request = urllib.request.Request(url, data=body, headers=headers)
     try:
@@ -79,6 +89,7 @@ class Gemini:
         self.keys, self.models = list(keys), list(models or DEFAULT_MODELS)
         self._transport, self._sleep, self._clock = transport, sleep, clock
         self._resting = {}  # (model, klucz) -> kiedy limit się odnowi
+        self._slow = {}     # model -> do kiedy lepiej go omijać
 
     def ask(self, parts, *, resolution=None, temperature=0.2, timeout=120, skip_models=()):
         """Zwraca (odpowiedź jako dane, nazwa modelu)."""
@@ -92,7 +103,8 @@ class Gemini:
 
         for pause in (*PAUSES, None):
             overloaded, refusal, bad_keys = False, None, set()
-            for model in models:
+            now = self._clock()
+            for model in sorted(models, key=lambda m: self._slow.get(m, 0) > now):  # przeciążone na końcu
                 for key in self.keys:
                     if key in bad_keys or self._resting.get((model, key), 0) > self._clock():
                         continue
@@ -101,6 +113,7 @@ class Gemini:
                                                          body, timeout)
                     except OSError:
                         overloaded = True
+                        self._slow[model] = self._clock() + AVOID_SLOW
                         break
                     message = str(answer.get("error", {}).get("message", ""))
                     if status == 200:
@@ -115,6 +128,7 @@ class Gemini:
                         bad_keys.add(key)
                     elif status >= 500:
                         overloaded = True
+                        self._slow[model] = self._clock() + AVOID_SLOW
                         break
                     else:
                         if status != 404:

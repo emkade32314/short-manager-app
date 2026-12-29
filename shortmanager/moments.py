@@ -117,8 +117,6 @@ def find(client, url, duration, progress=lambda done: None):
     for number, window in enumerate(parts, 1):
         prompt = PROMPT.format(start=window[0], end=window[1], min_len=MIN_LEN, max_len=MAX_LEN, max_pair=MAX_PAIR)
         answer, _ = client.ask([gemini.youtube_clip(url, *window), gemini.text(prompt)], resolution="LOW", temperature=0.35, timeout=240)
-        if isinstance(answer, dict):  # czasem tablica przychodzi zapakowana w obiekt
-            answer = next((v for v in answer.values() if isinstance(v, list)), [])
-        found += clean(answer, duration, window)
+        found += clean(gemini.as_list(answer), duration, window)
         progress(number / len(parts))
     return choose(found, duration)
