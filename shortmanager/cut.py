@@ -3,6 +3,7 @@
 Wszystkie czasy liczą się tylko tutaj. Render wykonuje gotowy rozkład, więc obraz, dźwięk i napisy nie mogą się rozjechać.
 """
 import math
+import re
 from dataclasses import dataclass
 
 from . import media, titles
@@ -111,5 +112,5 @@ def _captions(spoken, length):
         start, end = group[0][0], max(group[-1][1], group[0][0] + MIN_TIME)
         end = limit if end > limit or (following and limit - end < BLINK) else end
         if end - start >= 0.1:
-            shown.append((start, end, titles.censor(" ".join(w for *_, w in group)).rstrip(".,")))
+            shown.append((start, end, titles.censor(re.sub(r"([.,!?…])(?=[^\W\d])", r"\1 ", " ".join(w for *_, w in group))).rstrip(".,")))
     return shown

@@ -91,7 +91,7 @@ def available(key, transport=_http):
     if status != 200:
         raise GeminiError("Gemini teraz nie odpowiada. Spróbuj za chwilę.")
     names = [m["name"].split("/")[-1] for m in answer.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
-    return [n for n in names if re.fullmatch(r"gemini-[\d.]+-[\w.-]+", n) and not re.search(r"tts|image|audio|live|embedding|robotics|computer", n)]
+    return [n for n in names if re.fullmatch(r"gemini-[\d.]+-[\w.-]+", n) and not re.search(r"tts|image|audio|live|embedding|robotics|computer|transcribe", n)]
 
 
 def _retry_delay(answer):

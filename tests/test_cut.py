@@ -87,6 +87,10 @@ def test_question_marks_stay_and_lonely_dashes_go():
     assert [text for *_, text in captions((101, 101.3, "Co?"), (103, 103.1, "-"), (105, 105.3, "Nic,"))] == ["Co?", "Nic"]
 
 
+def test_glued_words_get_their_space_back():
+    assert captions((101, 101.3, "bardzo"), (101.3, 102, "dużo.jechać"), (102, 102.2, "2.5"))[0][2] == "bardzo dużo. jechać 2.5"
+
+
 def test_stretched_word_does_not_hang():
     start, end, _ = captions((110, 113.5, "zimno."))[0]
     assert start == 10 and end == pytest.approx(11.2)

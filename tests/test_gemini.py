@@ -155,7 +155,7 @@ def test_list_packed_in_an_object():
 def test_available_models():
     def transport(url, headers, body, timeout):
         assert "tajny" not in url and headers["x-goog-api-key"] == "tajny" and body is None
-        names = {"gemini-9-pro": "generateContent", "gemini-9-flash-tts": "generateContent", "gemini-embedding-1": "embedContent", "gemma-9": "generateContent"}
+        names = {"gemini-9-pro": "generateContent", "gemini-9-flash-tts": "generateContent", "gemini-9-transcribe": "generateContent", "gemini-embedding-1": "embedContent", "gemma-9": "generateContent"}
         return 200, {"models": [{"name": f"models/{n}", "supportedGenerationMethods": [m]} for n, m in names.items()]}
     assert gemini.available("tajny", transport) == ["gemini-9-pro"]
 

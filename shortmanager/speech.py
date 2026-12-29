@@ -24,8 +24,8 @@ def listen(client, video, spans, folder):
         total += length + GAP
     graph.append("".join(f"[a{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=0:a=1[mowa]")
     sound = Path(folder) / "mowa.ogg"
-    media.run_ffmpeg([*inputs, "-filter_complex", ";".join(graph), "-map", "[mowa]", "-ac", "1", "-ar", "16000",
-                      "-c:a", "libopus", "-b:a", "32k", str(sound)])
+    media.run_ffmpeg([*inputs, "-filter_complex", ";".join(graph), "-map", "[mowa]", "-ac", "1", "-ar", "24000",
+                      "-c:a", "libopus", "-b:a", "64k", str(sound)])  # przy mocniejszej kompresji Gemini myli przekleństwa z innymi słowami
     heard = client.transcribe(sound.read_bytes(), MIME, total)
     return [[[round(start + s - at, 3), round(start + min(e - at, length), 3), word] for s, e, word in heard if at <= s < at + length]
             for at, (start, length) in zip(starts, spans)]

@@ -74,12 +74,12 @@ def test_one_very_long_word_still_fits():
     assert text == "X" * 40 and size == pytest.approx(22 / 40)
 
 
-@pytest.mark.parametrize("word", ["kurwa", "Kurwa,", "wkurwiony", "zajebiście!", "przejebane", "jebać", "opierdol", "wypierdalaj", "chuj", "chujowy",
+@pytest.mark.parametrize("word", ["kurwa", "Kurwa,", "wkurwiony", "zajebiście!", "przejebane", "jebać", "opierdol", "wypierdalaj", "wyjebała", "zajebista.", "chuj", "chujowy",
                                   "dupa", "w dupę", "gówno", "pizda", "k***a", "kur**", "FUCK"])
 def test_curses(word):
     assert titles.is_curse(word) and "*" in titles.censor(word)
 
 
-@pytest.mark.parametrize("word", ["kurde", "krew", "Hubert", "zabić", "narkotyki", "seks", "kura", "jebel", "pierwszy", "duch", "***", "dupleks", "cipher"])
+@pytest.mark.parametrize("word", ["kurde", "pierdoły.", "pierdziel", "krew", "Hubert", "zabić", "narkotyki", "seks", "kura", "jebel", "pierwszy", "duch", "***", "dupleks", "cipher"])
 def test_not_curses(word):
     assert not titles.is_curse(word)

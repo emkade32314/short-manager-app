@@ -55,7 +55,7 @@ _RULES = [
 # Przekleństwa. Tylko one są wyciszane w dźwięku.
 _PREFIX = r'(?:s|w|z|u|o|do|na|od|po|za|wy|pod|prze|przy|roz)?'
 _CURSES = [
-    (rf'\b{_PREFIX}(?:pierd[oaz]|jeb(?!el)){_PL_TAIL}\b', 2, 3),
+    (rf'\b{_PREFIX}(?:pierd[oa]l|jeb(?!el)){_PL_TAIL}\b', 2, 3),
     (rf'\bskurw{_PL_TAIL}\b', 2, 3),
     (rf'\b{_PREFIX}(?:kurw|kurew){_PL_TAIL}\b', 2, 2),
     (rf'\b{_PREFIX}chuj{_PL_TAIL}\b', 2, 1),
