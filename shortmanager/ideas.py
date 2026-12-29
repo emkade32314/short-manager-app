@@ -13,7 +13,7 @@ SKETCH = """Jesteś współtwórcą rolek kanału, którego wytyczne masz wyżej
 Wymagania:
 - Każdy pomysł spełnia wytyczne: format z listy, pierwsza sekunda z napięciem albo stawką, osobna historia z wynikiem na końcu.
 - Miejsca, przedmioty, rekordy i przepisy istnieją naprawdę. Gdy nie masz pewności, że coś istnieje, wybierz inny pomysł.
-- Da się go nagrać z ekipą kilku osób. Rolka nie może zależeć od przypadku, na który twórca nie ma wpływu.
+- Da się go nagrać z ekipą kilku osób, legalnie i bez narażania życia: wysokość, woda i zamknięte miejsca tylko z zabezpieczeniem. Rolka nie może zależeć od przypadku, na który twórca nie ma wpływu.
 - Pomysły różnią się od siebie miejscem i sytuacją. Bierz konkret: nazwane miejsce, przedmiot, przepis, rekord, a nie „opuszczony budynek”.
 - Nie powtarzaj nazw z listy „Już są”.
 - Rolki, tytuły i hooki przytoczone w wytycznych są już na kanale. Pokazują styl i nie są nowymi pomysłami: nie bierz z nich osób, miejsc ani pytań.
@@ -40,7 +40,7 @@ Zwróć tablicę JSON:
 REVIEW = """Jesteś surowym redaktorem kanału. Powyższe koncepty napisał ktoś inny, a twoim zadaniem jest znaleźć, co w nich nie działa. Pochwały są bezużyteczne.
 
 Dla każdego konceptu:
-- "reject": jedno zdanie, dlaczego odpada, gdy jest niewykonalny (policz czas, odległość i wysokość), sprzeczny sam ze sobą oparty na miejscu lub rzeczy, która nie istnieje, nie na zamówiony temat albo jest powtórką rolki przytoczonej w wytycznych. W innym razie "".
+- "reject": jedno zdanie, dlaczego odpada, gdy jest niewykonalny (policz czas, odległość i wysokość), wymaga złamania prawa albo narażenia życia, sprzeczny sam ze sobą oparty na miejscu lub rzeczy, która nie istnieje, nie na zamówiony temat albo jest powtórką rolki przytoczonej w wytycznych. W innym razie "".
 - "checklist": wszystkie punkty checklisty. "ok": true tylko wtedy, gdy wskażesz w koncepcie słowa, które punkt spełniają. false, gdy nie spełnia. null, gdy z samego tekstu nie da się tego ocenić, na przykład wyglądu napisu po montażu albo tego, co już było na kanale. "note", do 12 słów: przy true co go spełnia, przy false co konkretnie zmienić, przy null na co ma spojrzeć montażysta.
 - "to_check": 0-3 rzeczy do potwierdzenia przed nagraniem, które koncept zakłada bez dowodu, na przykład czy wolno tam wejść z kamerą.
 

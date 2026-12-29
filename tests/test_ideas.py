@@ -45,7 +45,7 @@ def test_sketches_follow_the_rules_and_the_topic():
     found = ideas.sketch(client, RULES, "kopalnie", MINE, ["Zabrali nam paszporty"])
     assert [s["title"] for s in found] == ["Zjechałem 1300 metrów pod ziemię", "Spałem w jaskini"]
     question = client.asked[0]
-    for word in ("Zaczynaj od akcji.", "kopalnie", "Zjazd klatką trwa dwie minuty.", "Zabrali nam paszporty"):
+    for word in ("Zaczynaj od akcji.", "legalnie", "kopalnie", "Zjazd klatką trwa dwie minuty.", "Zabrali nam paszporty"):
         assert word in question
 
 
