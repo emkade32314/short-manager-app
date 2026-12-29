@@ -30,8 +30,8 @@ class Brain:
         self._step("write", tuple(len(f) for f in found), material and material.title)
         return [{**IDEA, "title": s["title"]} for s in sketches], "pisarz"
 
-    def review(self, client, rules, points, written, writer):
-        self._step("review", tuple(points), writer)
+    def review(self, client, rules, points, written, writer, topic, material):
+        self._step("review", tuple(points), writer, topic, material and material.title)
         return written
 
     def wikipedia(self, query, lang):
@@ -81,8 +81,16 @@ def test_from_click_to_ideas(w):
     w.t.ask("jaskinie")
     w.run()
     assert w.titles() == ["Utknąłem", "Drugi"] and w.store.idea_jobs() == []
-    assert w.brain.calls == [("sketch", "jaskinie", None, ()), ("wikipedia", "Jaskinia", "pl"), ("write", (1, 0), None), ("review", ("Punkt?",), "pisarz")]
+    assert w.brain.calls == [("sketch", "jaskinie", None, ()), ("wikipedia", "Jaskinia", "pl"), ("write", (1, 0), None), ("review", ("Punkt?",), "pisarz", "jaskinie", None)]
     assert w.store.idea(w.store.ideas()[0]["id"])["body"]["format"] == "Ciasno"
+
+
+def test_same_question_goes_to_wikipedia_once(w, monkeypatch):
+    same = {"format": "", "situation": "", "search": [["Jaskinia", "pl"]]}
+    monkeypatch.setattr(ideas, "sketch", lambda *a: [{"title": "Jeden", **same}, {"title": "Dwa", **same}, {"title": "Trzy", **same}])
+    w.t.ask("")
+    w.run()
+    assert w.names().count("wikipedia") == 1 and ("write", (1, 1, 1), None) in w.brain.calls
 
 
 def test_known_names_go_to_the_next_question(w):

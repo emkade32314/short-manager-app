@@ -14,6 +14,7 @@ DEFAULT_MODELS = ["gemini-4-helium", "gemini-3.8-flash", "gemini-3.7-flash", "ge
                   "gemini-3-flash-preview", "gemini-3.5-flash-lite"]
 # Do porównywania twarzy wystarcza szybki model. Mocniejsze mają na darmowym kluczu 20 zapytań dziennie, więc idą na film.
 FACE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", *DEFAULT_MODELS[:-1]]
+LAST_RESORT = "gemini-3.1-flash-lite"  # słabszy, ale z dużym limitem dziennym
 PAUSES = (20, 60)          # przerwy między kolejnymi obejściami wszystkich modeli
 AVOID_SLOW = 300           # tyle omijamy model, który jest przeciążony albo nie odpowiada
 LONG_QUOTA = 3600          # limit bez podanego czasu to zwykle limit dzienny: wracamy do niego co godzinę

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from shortmanager import ideas
+from shortmanager import gemini, ideas
 from shortmanager.sources import Source
 
 RULES = "# Zasady\nZaczynaj od akcji.\n# Checklista\n- Pierwszy kadr pokazuje akcję?\n- Koniec spełnia obietnicę?\n- Temat jest świeży?"
@@ -49,6 +49,24 @@ def test_sketches_follow_the_rules_and_the_topic():
         assert word in question
 
 
+def test_topic_has_the_last_word():
+    """Model czyta najuważniej koniec polecenia. Temat na początku pomijał i brał przykłady z wytycznych."""
+    for topic, source, words in (("kopalnie {w} Polsce", None, ["kopalnie {w} Polsce"]), ("", MINE, [MINE.title]), ("zjazd", MINE, ["zjazd", MINE.title])):
+        client = FakeGemini([sketch()])
+        ideas.sketch(client, RULES, topic, source, [])
+        last = client.asked[0].split("Zwróć tablicę JSON")[1]
+        assert all(word in last for word in words) and "WSZYSTKIE" in last
+    client = FakeGemini([sketch()])
+    ideas.sketch(client, RULES, "", None, [])
+    assert "WSZYSTKIE" not in client.asked[0]
+
+
+def test_examples_from_the_guidelines_are_not_new_ideas():
+    rules = RULES + "\n- Wyczyn | Największa ścianka w Polsce 815k · Zostałem Ironmanem"
+    client = FakeGemini([sketch("Największa ścianka w Polsce!"), sketch("Zostałem Ironmanem"), sketch("Zostałem"), sketch("Największa ścianka w Polsce nocą")])
+    assert [s["title"] for s in ideas.sketch(client, rules, "", None, [])] == ["Zostałem", "Największa ścianka w Polsce nocą"]
+
+
 def test_no_repeats_of_names_already_on_the_list():
     client = FakeGemini([sketch("Zabrali nam PASZPORTY!"), sketch("Nowy"), sketch("nowy")])
     assert [s["title"] for s in ideas.sketch(client, RULES, "", None, ["Zabrali nam paszporty"])] == ["Nowy"]
@@ -86,6 +104,13 @@ def test_fact_must_come_from_a_source_of_its_own_idea():
     two = [sketch(), sketch("Utknąłem")]
     found, _ = write([full(1, facts=[fact]), full(2, title="Utknąłem", facts=[fact])], two, [[MINE], [CAVE]])
     assert [i["facts"][0]["source_url"] for i in found] == ["", CAVE.url]
+
+
+def test_shared_source_is_sent_once():
+    found, client = write([full(1), full(2, title="Utknąłem")], [sketch(), sketch("Utknąłem")], [[MINE], [MINE, CAVE]])
+    assert [i["facts"][0]["source_url"] for i in found] == [MINE.url] * 2
+    assert client.asked[0].count(MINE.text) == client.asked[0].count(CAVE.text) == 1
+    assert "Źródła do tego pomysłu: 1\n" in client.asked[0] + "\n" and "Źródła do tego pomysłu: 1, 2" in client.asked[0]
 
 
 def test_material_from_the_link_serves_every_idea_and_is_sent_once():
@@ -126,6 +151,31 @@ def test_odd_numbers_in_the_review_do_no_harm(odd):
 def test_when_everything_is_nonsense_there_are_no_ideas():
     with pytest.raises(ideas.AllRejected):
         review([{"nr": 1, "reject": "Tego miejsca nie ma."}])
+
+
+def test_review_knows_the_ordered_topic():
+    written, _ = write([full()])
+    client = FakeGemini([{"nr": 1}])
+    ideas.review(client, RULES, POINTS, written, "model", "kopalnie", CAVE)
+    assert "kopalnie" in client.asked[0] and CAVE.title in client.asked[0]
+
+
+@pytest.mark.parametrize("wait, asked", [(9 * 3600, 2), (300, 1)])
+def test_ready_ideas_do_not_wait_until_morning_for_another_model(wait, asked):
+    class Tired(FakeGemini):
+        def ask(self, parts, **options):
+            answer = super().ask(parts, **options)
+            if options.get("skip_models"):
+                raise gemini.GeminiBusy(wait)
+            return answer
+    written, _ = write([full()])
+    client = Tired([{"nr": 1, "checklist": MARKS}])
+    if asked == 2:
+        assert ideas.review(client, RULES, POINTS, written, "model")[0]["checklist"][0]["ok"] is True
+    else:
+        with pytest.raises(gemini.GeminiBusy):
+            ideas.review(client, RULES, POINTS, written, "model")
+    assert len(client.asked) == asked
 
 
 def test_guidelines_without_a_checklist_give_no_marks():

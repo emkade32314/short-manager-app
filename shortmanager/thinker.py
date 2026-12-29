@@ -14,6 +14,7 @@ ATTEMPTS = 3
 WIKI_TRIES = 3
 WIKI_WAIT = 120
 MAX_TOPIC = 2000
+LINK = r"https?://\S+"
 FOR_THE_USER = (gemini.GeminiKeyError, guidelines.BadGuidelines, sources.BadLink)
 
 
@@ -93,12 +94,14 @@ class Thinker:
 
     def _advance(self, job, work):
         rules = guidelines.read(self.places.guidelines)
-        client = self._client(self.settings.get("ideas_models") or gemini.DEFAULT_MODELS)
+        chosen = self.settings.get("ideas_models") or gemini.DEFAULT_MODELS
+        client = self._client([*chosen, *(m for m in [gemini.LAST_RESORT] if m not in chosen)])
+        topic = " ".join(re.sub(LINK, " ", job["topic"]).split())
+        material = Source(**work["material"]) if work.get("material") else None
         if "sketches" not in work:
             self._say(job, "Wymyślam pomysły według wytycznych.")
-            link = re.search(r"https?://\S+", job["topic"])
+            link = re.search(LINK, job["topic"])
             material = sources.from_link(link[0]) if link else None
-            topic = " ".join(re.sub(r"https?://\S+", " ", job["topic"]).split())
             work["sketches"] = ideas.sketch(client, rules, topic, material, self.store.idea_titles())
             work["material"] = vars(material) if material else None
             self._save(job, work)
@@ -107,20 +110,22 @@ class Thinker:
             self._find(job, work)
         elif "written" not in work:
             self._say(job, "Rozpisuję pomysły i sprawdzam ciekawostki.")
-            material = Source(**work["material"]) if work["material"] else None
             found = [[Source(**article) for article in articles] for articles in work["found"]]
             work["written"], work["writer"] = ideas.write(client, rules, work["sketches"], found, material)
             self._save(job, work)
         else:
             self._say(job, "Oceniam pomysły według checklisty.")
-            self.store.finish_idea_job(job["id"], ideas.review(client, rules, guidelines.checklist(rules), work["written"], work["writer"]))
+            self.store.finish_idea_job(job["id"], ideas.review(client, rules, guidelines.checklist(rules), work["written"], work["writer"], topic, material))
 
     def _find(self, job, work):
         """Artykuły do kolejnych pomysłów. Gdy Wikipedia długo milczy, pomysły powstają bez źródeł."""
-        found = work.setdefault("found", [])
+        found, known = work.setdefault("found", []), {}
         try:
             for sketch in work["sketches"][len(found):]:
-                found.append([vars(article) for query, lang in sketch["search"] for article in sources.wikipedia(query, lang)])
+                for query, lang in sketch["search"]:
+                    if (query, lang) not in known:
+                        known[query, lang] = [vars(article) for article in sources.wikipedia(query, lang)]
+                found.append([article for query, lang in sketch["search"] for article in known[query, lang]])
                 if not self.store.idea_job(job["id"]) or self._stopping.is_set():
                     break
         except sources.Unavailable as error:
