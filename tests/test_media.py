@@ -75,3 +75,11 @@ def test_pictures_come_from_the_seconds_they_claim(film_with_open_groups, tmp_pa
     assert len(pictures) == 10
     for second, picture in pictures.items():
         assert abs(brightness(picture) - (16 + 8 * int(second))) <= 5, second
+
+
+def test_levels_tell_sound_from_silence(tmp_path):
+    from shortmanager import media
+    sound = tmp_path / "ton.mp4"
+    media.run_ffmpeg(["-f", "lavfi", "-i", "sine=440:d=4", "-af", "volume=0:enable='between(t,1,2)'", str(sound)])
+    found = media.levels(sound, 0.5, 2)
+    assert len(found) == 80 and max(found[24:56]) * 100 < min(found[2:16]) and min(found[64:78]) > 0

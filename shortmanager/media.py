@@ -88,17 +88,25 @@ def frames(video, times, out_dir, width=640, crop=None):
         return {second: path for second, path in pool.map(grab, times) if path.exists() and path.stat().st_size}
 
 
-def quietest(video, start, end, default=None):
-    """Najcichsza chwila w przedziale: tam cięcie nie rozrywa słowa. Bez dźwięku oddaje `default` albo środek."""
-    start = max(0.0, start)
-    rate, step = 8000, 200  # próbki 8 kHz, okna po 25 ms
-    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(video),
+LEVEL = 0.025  # głośność mierzona w oknach po 25 ms
+
+
+def levels(video, start, length):
+    """Energia dźwięku w kolejnych oknach. Film bez dźwięku daje pustą listę."""
+    rate, step = 8000, round(8000 * LEVEL)
+    cmd = [FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", str(video),
            "-map", "0:a:0?", "-ac", "1", "-ar", str(rate), "-f", "s16le", "pipe:1"]
     raw = subprocess.run(cmd, capture_output=True).stdout
     samples = array("h", raw[:len(raw) // 2 * 2])
-    levels = [sum(s * s for s in samples[i:i + step]) for i in range(0, len(samples) - step + 1, step)]
+    return [sum(s * s for s in samples[i:i + step]) for i in range(0, len(samples) - step + 1, step)]
+
+
+def quietest(video, start, end, default=None):
+    """Najcichsza chwila w przedziale: tam cięcie nie rozrywa słowa. Bez dźwięku oddaje `default` albo środek."""
+    start = max(0.0, start)
+    loud = levels(video, start, end - start)
     middle = (start + end) / 2 if default is None else default
-    if len(levels) < 3:
+    if len(loud) < 3:
         return middle
-    smooth = {start + (i + 0.5) * step / rate: sum(levels[max(0, i - 1):i + 2]) for i in range(len(levels))}
+    smooth = {start + (i + 0.5) * LEVEL: sum(loud[max(0, i - 1):i + 2]) for i in range(len(loud))}
     return round(min(smooth, key=lambda t: (smooth[t], abs(t - middle))), 3)

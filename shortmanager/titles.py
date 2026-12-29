@@ -47,18 +47,30 @@ _RULES = [
     (rf'\b(?:alkohol|wódk|wodk|pijaństw){_PL_TAIL}\b', 2, 2),
     (rf'\b(?:cocaine|heroin|marijuana|overdose|drugs?)\b', 2, 2),
     (rf'\bweed\b', 1, 2),
-    # Wulgaryzmy / 18+
-    (rf'\b(?:skurw|pierdol|pierdal|spierd|wypierd|napierd|zapierd|pojeb|zjeb){_PL_TAIL}\b', 2, 3),
-    (rf'\b(?:kurw|kurew|jeba|jebn){_PL_TAIL}\b', 2, 2),
-    (rf'\bchuj{_PL_TAIL}\b', 2, 1),
-    (rf'\b(?:pizd|dupa|dupy|dupę|dupie|dupą|gówn|gown|cip[aąęoyk]){_PL_TAIL}\b', 1, 2),
-    (rf'\bsuk[aąęi]\b', 1, 2),
-    (rf'\b(?:fuck|shit|bitch|asshole|porn|pedofil|pedo|hitler|nazi){_PL_TAIL}\b', 2, 2),
-    (rf'\bfuck\b', 1, 2),
+    # 18+
+    (rf'\b(?:porn|pedofil|pedo|hitler|nazi){_PL_TAIL}\b', 2, 2),
     (rf'\bsex\b', 1, 1),
     (rf'\bseks{_PL_TAIL}\b', 1, 2),
 ]
-_COMPILED = [(re.compile(pattern, re.IGNORECASE), keep, hide) for pattern, keep, hide in _RULES]
+# Przekleństwa. Tylko one są wyciszane w dźwięku.
+_PREFIX = r'(?:s|w|z|u|o|do|na|od|po|za|wy|pod|prze|przy|roz)?'
+_CURSES = [
+    (rf'\b{_PREFIX}(?:pierd[oaz]|jeb(?!el)){_PL_TAIL}\b', 2, 3),
+    (rf'\bskurw{_PL_TAIL}\b', 2, 3),
+    (rf'\b{_PREFIX}(?:kurw|kurew){_PL_TAIL}\b', 2, 2),
+    (rf'\b{_PREFIX}chuj{_PL_TAIL}\b', 2, 1),
+    (rf'\b(?:pizd|dupa|dupy|dupę|dupie|dupą|gówn|gown|cip[aąęoyk]){_PL_TAIL}\b', 1, 2),
+    (rf'\bsuk[aąęi]\b', 1, 2),
+    (rf'\b(?:fuck|shit|bitch|asshole){_PL_TAIL}\b', 2, 2),
+]
+
+
+def _compiled(rules):
+    return [(re.compile(pattern, re.IGNORECASE), keep, hide) for pattern, keep, hide in rules]
+
+
+_CURSES = _compiled(_CURSES)
+_COMPILED = _compiled(_RULES) + _CURSES
 
 
 def _mask(word, keep, hide):
@@ -73,6 +85,11 @@ def censor(text):
     for pattern, keep, hide in _COMPILED:
         text = pattern.sub(lambda m, k=keep, h=hide: _mask(m[0], k, h), text)
     return text
+
+
+def is_curse(word):
+    """Czy to przekleństwo. Słowo, które Gemini samo zasłoniło gwiazdkami, też nim jest."""
+    return bool(re.search(r"\w\*", word)) or any(pattern.search(word) for pattern, *_ in _CURSES)
 
 
 def _split(words, count):

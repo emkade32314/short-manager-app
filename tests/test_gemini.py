@@ -163,3 +163,45 @@ def test_available_models():
 def test_bad_key_is_recognised_before_it_is_saved():
     with pytest.raises(gemini.GeminiKeyError):
         gemini.available("zly", lambda *a: (400, {}))
+
+
+# --- słowa z czasem ---
+
+def spoken(*words, reason="STOP"):
+    heard = [{"word": w, "startOffset": f"{s:.3f}s", "endOffset": f"{e:.3f}s"} for s, e, w in words]
+    return 200, {"candidates": [{"finishReason": reason, "content": {"parts": [{"text": "x", "audioTranscription": {"text": "x", "words": heard}}]}}]}
+
+
+def test_words_come_with_their_seconds():
+    fake = Fake([spoken((0.08, 0.2, "wam"), (0.2, 0.6, "nowo,"))])
+    assert client(fake).transcribe(b"dzwiek", "audio/ogg", 60) == [[0.08, 0.2, "wam"], [0.2, 0.6, "nowo,"]]
+    config = fake.last_body["generationConfig"]
+    assert config == {"audioTranscriptionConfig": {"wordTimestamp": True, "languageCodes": ["pl-PL"]}}
+    assert fake.last_body["contents"][0]["parts"][0]["inlineData"]["mimeType"] == "audio/ogg"
+
+
+def test_silence_gives_no_words():
+    assert client(Fake([(200, {"candidates": [{"finishReason": "STOP", "index": 0}]})])).transcribe(b"", "audio/ogg", 9) == []
+
+
+def test_word_at_the_very_start_may_have_no_offset():
+    answer = (200, {"candidates": [{"content": {"parts": [{"audioTranscription": {"words": [{"word": "Ej", "endOffset": "0.3s"}]}}]}}]})
+    assert client(Fake([answer])).transcribe(b"", "audio/ogg", 9) == [[0.0, 0.3, "Ej"]]
+
+
+def test_words_outside_the_recording_are_dropped():
+    assert client(Fake([spoken((1, 99, "tyle."), (70, 71, "zmyślone"))])).transcribe(b"", "audio/ogg", 60) == [[1.0, 60, "tyle."]]
+
+
+@pytest.mark.parametrize("bad", [spoken((0, 1, "ucię"), reason="MAX_TOKENS"), (200, {"promptFeedback": {"blockReason": "OTHER"}}),
+                                 (200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "bez czasów"}]}}]})])
+def test_broken_transcription_goes_to_the_next_model(bad):
+    fake = Fake([bad, spoken((0, 1, "dobrze"))])
+    assert client(fake).transcribe(b"", "audio/ogg", 9) == [[0.0, 1.0, "dobrze"]]
+    assert [m for m, _ in fake.calls] == ["m1", "m2"]
+
+
+def test_transcription_waits_for_the_limit_like_everything_else():
+    with pytest.raises(GeminiBusy) as busy:
+        client(Fake(lambda model, key: quota("50s"))).transcribe(b"", "audio/ogg", 9)
+    assert busy.value.retry_after == 50

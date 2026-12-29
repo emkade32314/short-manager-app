@@ -14,6 +14,7 @@ DEFAULT_MODELS = ["gemini-4-helium", "gemini-3.8-flash", "gemini-3.7-flash", "ge
                   "gemini-3-flash-preview", "gemini-3.5-flash-lite"]
 # Do porównywania twarzy wystarcza szybki model. Mocniejsze mają na darmowym kluczu 20 zapytań dziennie, więc idą na film.
 FACE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", *DEFAULT_MODELS[:-1]]
+TRANSCRIBE_MODELS = ["gemini-transcribe-1", "gemini-3.5-transcribe"]  # osobne modele do spisywania słów, z osobnym limitem
 LAST_RESORT = "gemini-3.1-flash-lite"  # słabszy, ale z dużym limitem dziennym
 PAUSES = (20, 60)          # przerwy między kolejnymi obejściami wszystkich modeli
 AVOID_SLOW = 300           # tyle omijamy model, który jest przeciążony albo nie odpowiada
@@ -101,6 +102,19 @@ def _retry_delay(answer):
     return LONG_QUOTA
 
 
+def _words(answer, seconds):
+    """Słowa z czasem z odpowiedzi modelu do spisywania. Nagranie bez mowy daje pustą listę."""
+    candidate = (answer.get("candidates") or [{"finishReason": answer.get("promptFeedback") or "pusta"}])[0]
+    if candidate.get("finishReason", "STOP") != "STOP":
+        raise ValueError(candidate["finishReason"])
+    parts = (candidate.get("content") or {}).get("parts") or []
+    heard = [(float(w.get("startOffset", "0s")[:-1]), float(w.get("endOffset", "0s")[:-1]), w["word"])
+             for part in parts for w in (part.get("audioTranscription") or {}).get("words", [])]
+    if parts and not heard:
+        raise ValueError("słowa bez czasów")
+    return [[start, max(start, min(end, seconds)), word] for start, end, word in sorted(heard) if start < seconds]
+
+
 class Gemini:
     def __init__(self, keys, models=None, transport=_http, sleep=time.sleep, clock=time.time):
         self.keys, self.models = list(keys), list(models or DEFAULT_MODELS)
@@ -110,13 +124,23 @@ class Gemini:
 
     def ask(self, parts, *, resolution=None, temperature=0.2, timeout=120, skip_models=()):
         """Zwraca (odpowiedź jako dane, nazwa modelu)."""
-        if not self.keys:
-            raise GeminiKeyError("Brak klucza Gemini. Wklej go w Ustawieniach.")
         config = {"responseMimeType": "application/json", "temperature": temperature}
         if resolution:
             config["mediaResolution"] = f"MEDIA_RESOLUTION_{resolution}"
-        body = json.dumps({"contents": [{"parts": parts}], "generationConfig": config}).encode()
         models = [m for m in self.models if m not in skip_models] or self.models
+        return self._send(parts, config, models, self._read, timeout)
+
+    def transcribe(self, audio, mime, seconds, timeout=180):
+        """Słowa z nagrania: [[początek, koniec, słowo], ...]. `seconds` to długość nagrania."""
+        sound = {"inlineData": {"mimeType": mime, "data": base64.b64encode(audio).decode()}}
+        config = {"audioTranscriptionConfig": {"wordTimestamp": True, "languageCodes": ["pl-PL"]}}
+        return self._send([sound], config, self.models, lambda answer: _words(answer, seconds), timeout)[0]
+
+    def _send(self, parts, config, models, read, timeout):
+        """Pyta kolejne modele i klucze, aż któryś odpowie czymś, co `read` potrafi odczytać."""
+        if not self.keys:
+            raise GeminiKeyError("Brak klucza Gemini. Wklej go w Ustawieniach.")
+        body = json.dumps({"contents": [{"parts": parts}], "generationConfig": config}).encode()
 
         for pause in (*PAUSES, None):
             overloaded, refusal, bad_keys = False, None, set()
@@ -135,7 +159,7 @@ class Gemini:
                     message = str(answer.get("error", {}).get("message", ""))
                     if status == 200:
                         try:
-                            return self._read(answer), model
+                            return read(answer), model
                         except ValueError as error:
                             refusal = f"{model}: nieczytelna odpowiedź ({error})"
                             break
