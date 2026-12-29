@@ -96,7 +96,10 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Kolejka pracuje także przy zamkniętym oknie")
         signal(SIGTERM, SIG_IGN)
         terminated = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        terminated!.setEventHandler { [self] in engine.stop { exit(0) } }
+        terminated!.setEventHandler { [self] in  // tak zamyka program podmien.sh, więc po aktualizacji okno ma wrócić tam, gdzie było
+            UserDefaults.standard.set(NSApp.isActive && window.isVisible, forKey: "front")
+            engine.stop { exit(0) }
+        }
         terminated!.resume()
         makeMenu()
         makeIcon()
@@ -110,7 +113,13 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         }
         engine.start()
         look()
-        if !afterUpdate { show() } else if UserDefaults.standard.bool(forKey: "window") { window.orderBack(nil) }
+        if !afterUpdate { return show() }
+        if UserDefaults.standard.bool(forKey: "front") {
+            show()
+            window.orderFrontRegardless()
+        } else if UserDefaults.standard.bool(forKey: "window") {
+            window.orderBack(nil)
+        }
     }
 
     // MARK: okno
