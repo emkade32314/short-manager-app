@@ -131,3 +131,34 @@ def test_newest_after_effects_is_used(tmp_path):
         (tmp_path / f"Adobe After Effects {year}/aerender").write_text("")
     (tmp_path / "Adobe After Effects 2027").mkdir()  # w trakcie instalacji folder jest pusty
     assert template.aerender(tmp_path).parent.name == "Adobe After Effects 2026"
+
+
+@pytest.fixture
+def after_effects(tmp_path, monkeypatch):
+    """Udaje aerender. Zwraca funkcję, która ustala, ile pierwszych uruchomień ma paść."""
+    program, runs = tmp_path / "aerender", tmp_path / "ile"
+    monkeypatch.setattr(template, "aerender", lambda applications=None: program)
+
+    def crashes(times, message="Abort trap: 6"):
+        program.write_text(f"""#!/bin/sh
+echo x >> '{runs}'
+[ $(wc -l < '{runs}') -le {times} ] && echo 'aerender Error: {message}' && exit 134
+while [ "$1" != "-output" ]; do shift; done
+echo klatka > "$(dirname "$2")/klatka_0000.tif"
+""")
+        program.chmod(0o755)
+        return lambda: len(runs.read_text().split())
+    return crashes
+
+
+def test_crashed_after_effects_is_started_again(after_effects, tmp_path):
+    runs = after_effects(1)
+    assert template._frame(b"projekt", tmp_path).read_text() == "klatka\n"
+    assert runs() == 2
+
+
+def test_lasting_failure_says_why(after_effects, tmp_path):
+    runs = after_effects(99, message="brak miejsca")
+    with pytest.raises(template.TemplateError, match="brak miejsca"):
+        template._frame(b"projekt", tmp_path)
+    assert runs() == 3

@@ -25,6 +25,7 @@ ADOBE_FONTS = Path.home() / "Library/Application Support/Adobe/CoreSync/plugins/
 HELPER = str(Path(__file__).resolve().parent.parent / "bin" / "helper")
 COMPOSITION = "Comp 1"
 TIMEOUT = 240
+ATTEMPTS = 3
 # Efekty spoza After Effects: nazwa w projekcie -> (jak się nazywa, wzorzec pliku wtyczki)
 PLUGINS = {"PEDG2": ("wtyczka Deep Glow 2", "DeepGlow2*"), "PEDG": ("wtyczka Deep Glow", "DeepGlow*")}
 NUDGED = {b"ADBE Position", b"PEDG2-0017"}  # położenie tytułu i promień poświaty
@@ -156,13 +157,24 @@ def missing(template, applications=APPLICATIONS, font_found=font_found):
 
 
 def _frame(project, folder):
-    """Renderuje pierwszą klatkę projektu do pliku TIFF z przezroczystością."""
-    folder = Path(tempfile.mkdtemp(prefix="tytul_", dir=folder))
-    source = folder / "tytul.aep"
-    source.write_bytes(project)
+    """Renderuje pierwszą klatkę projektu do pliku TIFF z przezroczystością.
+
+    After Effects czasem pada przy starcie (jego własna wtyczka Camera Raw), a to samo zlecenie przechodzi za drugim razem.
+    """
     program = aerender()
     if not program:
         raise TemplateError("Brakuje: After Effects.")
+    for _ in range(ATTEMPTS):
+        picture, reason = _run(program, project, Path(tempfile.mkdtemp(prefix="tytul_", dir=folder)))
+        if picture:
+            return picture
+    raise TemplateError(f"After Effects nie zrobił tytułu: {reason}")
+
+
+def _run(program, project, folder):
+    """Jedno uruchomienie After Effects w nowym folderze: (klatka albo None, powód)."""
+    source = folder / "tytul.aep"
+    source.write_bytes(project)
     process = subprocess.Popen([str(program), "-project", str(source), "-comp", COMPOSITION, "-OMtemplate", "TIFF Sequence with Alpha",
                                 "-output", str(folder / "klatka_[####].tif"), "-s", "0", "-e", "0", "-sound", "OFF"],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
@@ -173,10 +185,10 @@ def _frame(project, folder):
         process.communicate()
         raise TemplateError("After Effects nie odpowiedział przez 4 minuty.") from None
     picture = next(folder.glob("klatka_*.tif"), None)
-    if process.returncode or not picture:
-        reason = re.findall(r"(?:aerender Error|After Effects error): *(.+)", log)
-        raise TemplateError(f"After Effects nie zrobił tytułu: {reason[-1] if reason else log.strip()[-300:]}")
-    return picture
+    if picture and process.returncode == 0:
+        return picture, None
+    reason = re.findall(r"(?:aerender Error|After Effects error): *(.+)", log)
+    return None, reason[-1] if reason else log.strip()[-300:] or f"kod {process.returncode}"
 
 
 def _fingerprint(picture):

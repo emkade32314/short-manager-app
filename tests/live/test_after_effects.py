@@ -19,5 +19,6 @@ def test_two_titles_give_two_pictures(tmp_path):
     t = template.Template(MOGRT)
     pictures = [template.render(t, title, tmp_path, tmp_path / "wzor.json") for title in ("PIERWSZY TYTUŁ", "ZAŻÓŁĆ GĘŚLĄ JAŹŃ (NAPRAWDĘ)")]
     assert template._fingerprint(pictures[0]) != template._fingerprint(pictures[1])
-    info = media.probe(pictures[0])
+    media.run_ffmpeg(["-i", str(pictures[0]), str(tmp_path / "k.jpg")])
+    info = media.probe(tmp_path / "k.jpg")
     assert (info["width"], info["height"]) == (2160, 3840)
