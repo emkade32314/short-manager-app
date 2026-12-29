@@ -13,14 +13,15 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import devices, gemini, guidelines, links, network, youtube
+from . import devices, gemini, guidelines, links, network, photos, template, youtube
 from .app import FILES, GET, ONLY_ON_THE_MAC, POST, Refused, text_of
 
 WEB = Path(__file__).resolve().parent / "web"
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 PAIR_PAGES = {"/": ("pair.html", "text/html"), "/pair.js": ("pair.js", "text/javascript"), "/style.css": PAGES["/style.css"]}
 MAX_BODY = 200_000
-BIG_BODY = {"/api/guidelines": 12_000_000}  # dokument Word ze zdjęciami
+BIG_BODY = {"/api/guidelines": 12_000_000, "/api/template": 40_000_000, "/api/faces": 40_000_000}  # pliki z dysku albo telefonu
+PICTURES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 FILE_KINDS = {".mp4": "video/mp4", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
 PORTION = 256 * 1024
 COOKIE = "sm_device"
@@ -86,6 +87,9 @@ class Handler(BaseHTTPRequestHandler):
             return GET[self.path](self.app)
         if match := re.fullmatch(r"/api/ideas/(\d+)", self.path):
             return self.app.idea(match[1])
+        if match := re.fullmatch(r"/api/faces/([^/]+)", self.path):
+            photo = self.app.face(match[1])
+            return Reply(photo.read_bytes(), PICTURES[photo.suffix.lower()], headers={"Cache-Control": "private, max-age=86400"})
         for pattern, find in FILES:
             if match := re.fullmatch(pattern, self.path):
                 return self._send_file(find(self.app, *match.groups()))
@@ -166,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             result = self._let_in(work)()
         except Refused as refused:
             result, status = {"error": str(refused)}, refused.status
-        except (guidelines.BadGuidelines, links.BadLink, youtube.VideoUnavailable) as error:
+        except (guidelines.BadGuidelines, template.TemplateError, photos.BadPhoto, links.BadLink, youtube.VideoUnavailable) as error:
             result, status = {"error": str(error)}, 400
         except (gemini.GeminiError, youtube.DownloadFailed) as error:
             result, status = {"error": str(error)}, 502
@@ -176,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
         if result is SENT:
             return
         reply = result if isinstance(result, Reply) else as_json(result, status=status)
-        self._head(reply.status, {"Content-Type": f"{reply.kind}; charset=utf-8", "Content-Length": len(reply.content), "Cache-Control": "no-store",
+        self._head(reply.status, {"Content-Type": reply.kind if reply.kind.startswith("image/") else f"{reply.kind}; charset=utf-8", "Content-Length": len(reply.content), "Cache-Control": "no-store",
                                   "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'", **reply.headers})
         self.wfile.write(reply.content)
 

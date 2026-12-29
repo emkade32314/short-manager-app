@@ -1,17 +1,19 @@
 """Wszystko, co ekran może zrobić, bez wiedzy o HTTP."""
 import base64
 import subprocess
+import urllib.parse
 from pathlib import Path
 
-from . import VERSION, devices, gemini, guidelines, ideas, network
+from . import VERSION, devices, gemini, guidelines, ideas, network, photos, template
 from .door import Door
 from .pipeline import pieces_length
+from .places import Places
 
 MODELS = {"model": "shorts_models", "ideas_model": "ideas_models"}
 FILM_FIELDS = ("id", "url", "title", "duration", "status", "progress", "message", "retry_at")
 SHORT_FIELDS = ("id", "part", "title", "start_s", "status", "progress", "message")
 DOWNLOAD_FIELDS = ("id", "url", "platform", "title", "kind", "lines", "status", "progress", "message", "count", "retry_at")
-FOLDERS = {"render_folder": "Folder na gotowe rolki", "downloads_folder": "Folder na pobrane pliki"}
+FOLDERS = {"render_folder": "Folder na gotowe rolki", "downloads_folder": "Folder na pobrane pliki", "work_folder": "Folder na filmy i pliki robocze"}
 JOB_FIELDS = ("id", "topic", "status", "message", "retry_at")
 
 
@@ -69,7 +71,8 @@ class App:
 
     def view_settings(self):
         view = self.settings.public()
-        return {"render_folder": view["render_folder"], "downloads_folder": view["downloads_folder"] or str(self.places.downloads), "gemini_keys": view["gemini_keys"], "guidelines": self._guidelines(),
+        return {"render_folder": view["render_folder"], "downloads_folder": view["downloads_folder"] or str(self.places.downloads),
+                "work_folder": str(self.places.work), "gemini_keys": view["gemini_keys"], "guidelines": self._guidelines(), "faces": photos.names(self.places.faces),
                 **{name: next(iter(view[key]), "") for name, key in MODELS.items()}}
 
     def _guidelines(self):
@@ -79,6 +82,22 @@ class App:
             text = ""
         return {"title": text.split("\n")[0].removeprefix("# "), "points": len(guidelines.checklist(text)),
                 "previous": self.places.guidelines_before.exists()}
+
+    def view_template(self):
+        try:
+            found = template.Template(self.places.template)
+        except template.TemplateError:
+            return {"title": "", "missing": [], "previous": self.places.template_before.exists()}
+        return {"title": found.default_title, "missing": template.missing(found), "previous": self.places.template_before.exists()}
+
+    def face(self, name):
+        return self._photo(photos.find, name)
+
+    def _photo(self, action, name):
+        try:
+            return action(self.places.faces, urllib.parse.unquote(name))
+        except photos.BadPhoto as error:
+            raise Refused(404, str(error)) from error
 
     def ideas(self):
         """Same nazwy. Cały pomysł daje dopiero `idea`."""
@@ -167,14 +186,27 @@ class App:
         return {}
 
     def new_guidelines(self, body):
-        try:
-            guidelines.replace(self.places, base64.b64decode(text_of(body, "file"), validate=True))
-        except ValueError as error:
-            raise Refused(400, "Ten plik nie doszedł w całości. Spróbuj jeszcze raz.") from error
+        guidelines.replace(self.places, _file_of(body))
         return self.view_settings()
 
     def old_guidelines(self):
         guidelines.restore(self.places)
+        return self.view_settings()
+
+    def new_template(self, body):
+        template.replace(self.places, _file_of(body))
+        return self.view_template()
+
+    def old_template(self):
+        template.restore(self.places)
+        return self.view_template()
+
+    def add_face(self, body):
+        photos.add(self.places.faces, _file_of(body))
+        return self.view_settings()
+
+    def remove_face(self, name):
+        self._photo(photos.remove, name)
         return self.view_settings()
 
     def change_settings(self, body):
@@ -203,10 +235,30 @@ class App:
         which = text_of(body, "which")
         if which not in FOLDERS:
             raise Refused(400, "Nieznane ustawienie.")
-        if folder := self._choose_folder(FOLDERS[which]):
+        if which == "work_folder":
+            self._nothing_going_on()
+        folder = self._choose_folder(FOLDERS[which])
+        if not folder:
+            return self.view_settings()
+        if which == "work_folder":
+            self._move_work(Path(folder))
+        else:
             self.settings.update({which: folder})
-            return self._changed()
-        return self.view_settings()
+        return self._changed()
+
+    def _nothing_going_on(self):
+        if self.store.unfinished():
+            raise Refused(409, "Najpierw niech skończy się to, co jest w kolejce. Potem zmienisz ten folder.")
+
+    def _move_work(self, folder):
+        """Nowe filmy idą do nowego folderu. Dotychczasowe zostają tam, gdzie są, i dalej działają."""
+        try:
+            Places(self.places.support, folder).ensure()
+        except OSError as error:
+            raise Refused(400, "W tym folderze nie da się nic zapisać. Wybierz inny.") from error
+        self._nothing_going_on()  # okno wyboru mogło stać otwarte długo
+        self.settings.update({"work_folder": str(folder)})
+        self.places.work = folder
 
     def show_code(self):
         """Nowy kod dla telefonu albo komputera. Od tej chwili program słucha też w sieci."""
@@ -236,6 +288,13 @@ def _existing(file):
     return Path(file)
 
 
+def _file_of(body):
+    try:
+        return base64.b64decode(text_of(body, "file"), validate=True)
+    except ValueError as error:
+        raise Refused(400, "Ten plik nie doszedł w całości. Spróbuj jeszcze raz.") from error
+
+
 def text_of(body, name):
     if not isinstance(body.get(name), str):
         raise Refused(400, "Brakuje treści.")
@@ -243,7 +302,7 @@ def text_of(body, name):
 
 
 GET = {"/api/state": App.state, "/api/ideas": App.ideas, "/api/downloads": App.downloads, "/api/settings": App.view_settings, "/api/models": App.models, "/api/journal": App.journal,
-       "/api/devices": App.view_devices}
+       "/api/devices": App.view_devices, "/api/template": App.view_template}
 POST = [
     (r"/api/films", lambda app, body: app.add_films(body)),
     (r"/api/films/([\w-]{11})/(retry|remove)", lambda app, body, film, action: app.film_action(film, action)),
@@ -259,6 +318,10 @@ POST = [
     (r"/api/devices/(\d+)/remove", lambda app, body, device: app.remove_device(device)),
     (r"/api/guidelines", lambda app, body: app.new_guidelines(body)),
     (r"/api/guidelines/restore", lambda app, body: app.old_guidelines()),
+    (r"/api/template", lambda app, body: app.new_template(body)),
+    (r"/api/template/restore", lambda app, body: app.old_template()),
+    (r"/api/faces", lambda app, body: app.add_face(body)),
+    (r"/api/faces/([^/]+)/remove", lambda app, body, name: app.remove_face(name)),
     (r"/api/settings", lambda app, body: app.change_settings(body)),
     (r"/api/settings/choose-folder", lambda app, body: app.pick_folder(body)),
 ]

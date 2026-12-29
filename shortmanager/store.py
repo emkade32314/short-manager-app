@@ -121,6 +121,12 @@ class Store:
         for table in ("films", "idea_jobs", "downloads"):
             self._run(f"UPDATE {table} SET retry_at = NULL WHERE status = 'waiting'")
 
+    def unfinished(self):
+        """Ile filmów, rolek i pobrań jest jeszcze w drodze."""
+        return self._rows("""SELECT (SELECT count(*) FROM films WHERE status NOT IN ('done', 'error'))
+                                  + (SELECT count(*) FROM shorts WHERE status = 'waiting_folder')
+                                  + (SELECT count(*) FROM downloads WHERE status NOT IN ('done', 'error')) AS total""")[0]["total"]
+
     def add_idea_job(self, topic):
         return self._run("INSERT INTO idea_jobs (topic, created) VALUES (?, ?)", (topic, time.time())).lastrowid
 

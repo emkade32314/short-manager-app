@@ -337,3 +337,13 @@ def test_phone_that_hangs_up_is_not_an_error(w, phone, reel, capfd):
     assert phone.get("/api/state").status == 200
     time.sleep(0.3)
     assert "Traceback" not in capfd.readouterr().err and w.store.journal() == []
+
+
+def test_line_cut_in_the_middle_of_a_question_is_not_an_error(phone, capfd):
+    line = socket.create_connection(("127.0.0.1", phone.port))
+    line.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+    time.sleep(0.1)
+    line.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\1\0\0\0\0\0\0\0")
+    line.close()
+    time.sleep(0.2)
+    assert "Traceback" not in capfd.readouterr().err

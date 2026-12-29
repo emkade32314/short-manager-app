@@ -92,7 +92,13 @@ class Pipeline(Worker):
 
     def remove(self, film_id):
         """Usuwa film z listy razem z pobranym plikiem. Rolki zapisane w folderze zostają."""
+        file = (self.store.film(film_id) or {}).get("file")
         self._forget(film_id, self.store.remove_film)
+        if file and Path(file).parent != self.places.films:  # pobrany, zanim ktoś zmienił folder na filmy
+            try:
+                Path(file).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def wake(self):
         self._next_delivery = 0

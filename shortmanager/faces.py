@@ -21,6 +21,7 @@ BATCH = 90                             # klatek w jednym zapytaniu, bo darmowy k
 HOOK_POINTS = (0.5, 1, 2)              # w tych sekundach wstawki też musi być widać Pateca
 LOOK_EVERY = 3.0                       # co ile sekund szukać w całym filmie ujęć na wstawki
 HOOK_ROUNDS = 3                        # ile kandydatek sprawdzić dla jednej rolki, zanim się poddamy
+MAX_PHOTOS = 24                        # tyle zdjęć wzorcowych idzie w jednym zapytaniu
 IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
 
 PROMPT = """Na początku są zdjęcia wzorcowe jednej osoby: Kuby Pateca. Potem ponumerowane ujęcia z filmu: po lewej zbliżenie jednej twarzy, po prawej cały kadr, z którego pochodzi.
@@ -36,6 +37,11 @@ Zwróć tablicę JSON, jeden wpis na każde ujęcie:
 
 class NoPhotos(Exception):
     """Baza zdjęć jest pusta, więc nie ma z czym porównywać."""
+
+
+def photos(folder):
+    """Zdjęcia wzorcowe z bazy, po kolei."""
+    return sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in IMAGES and not p.name.startswith("."))
 
 
 def detect_faces(paths):
@@ -85,12 +91,12 @@ class Openings:
 
     def __init__(self, client, refs_dir, video, duration, tmp, *, visible, closeup=closeup, detect=detect_faces,
                  grab=media.frames, quiet=media.quietest):
-        photos = sorted(p for p in Path(refs_dir).iterdir() if p.suffix.lower() in IMAGES)
-        if not photos:
+        known = photos(refs_dir)
+        if not known:
             raise NoPhotos("Baza zdjęć Pateca jest pusta. Dodaj zdjęcia w Ustawieniach.")
         self.client, self.video, self.duration, self.tmp, self.visible = client, video, duration, Path(tmp), visible
         self.closeup, self.detect, self.grab, self.quiet = closeup, detect, grab, quiet
-        self.refs = [gemini.text("Zdjęcia wzorcowe: Kuba Patec.")] + [gemini.image(p) for p in photos[:24]]
+        self.refs = [gemini.text("Zdjęcia wzorcowe: Kuba Patec.")] + [gemini.image(p) for p in known[:MAX_PHOTOS]]
 
     def find_all(self, shorts, progress=lambda done: None):
         """Początek dla każdej rolki albo None, gdy nie ma pewnego ujęcia Pateca."""

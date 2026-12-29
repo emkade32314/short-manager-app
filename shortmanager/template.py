@@ -18,7 +18,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import media, titles
+from . import media, titles, versions
+from .layout import HEIGHT, WIDTH
 
 APPLICATIONS = Path("/Applications")
 ADOBE_FONTS = Path.home() / "Library/Application Support/Adobe/CoreSync/plugins/livetype"
@@ -133,6 +134,20 @@ def _without_layout(block):
             return block[:start] + b"/2 [ ]" + block[at:]
 
 
+def replace(places, data):
+    """Nowy szablon wchodzi dopiero wtedy, gdy da się w nim zmienić tytuł. Dotychczasowy zostaje obok."""
+    found = Template(io.BytesIO(data))
+    if COMPOSITION.encode() not in found.project:
+        raise TemplateError(f"W tym szablonie nie ma kompozycji „{COMPOSITION}”.")
+    found.project_with("PRÓBA")
+    versions.put(places.template, places.template_before, data)
+
+
+def restore(places):
+    if not versions.back(places.template, places.template_before):
+        raise TemplateError("Nie ma poprzedniego szablonu.")
+
+
 # --- After Effects -------------------------------------------------------------------------------------------------
 
 def aerender(applications=APPLICATIONS):
@@ -215,6 +230,9 @@ def render(template, title, folder, reference_file):
         reference = _fingerprint(_frame(template.project, folder))
         reference_file.write_text(json.dumps({key: reference}))
     picture = _frame(template.project_with(*titles.fit(title)), folder)
+    width, height = media.picture_size(picture)
+    if (width, height) != (WIDTH, HEIGHT):
+        raise TemplateError(f"Szablon ma rozmiar {width}×{height}, a rolka {WIDTH}×{HEIGHT}.")
     if _fingerprint(picture) == reference:
         raise TemplateError("After Effects narysował stary tytuł zamiast nowego.")
     return picture

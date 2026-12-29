@@ -36,7 +36,7 @@ def project(title=OLD):
     layer = group(b"Layr", chunk(b"ldta", b"dane"), chunk(b"Utf8", "Tytuł".encode()),
                   group(b"tdgp", group(b"btds", chunk(b"LIST", b"btdk" + text_block(title))), number(b"ADBE Position", 1000.0), number(b"PEDG2-0017", 132.0)))
     other = group(b"Layr", chunk(b"ldta", b"dane2"), group(b"tdgp", number(b"ADBE Position", 700.0)))
-    body = b"Egg!" + chunk(b"head", b"abc") + group(b"Fold", layer, other) + chunk(b"Utf8", title.encode()) + b"ogon po blokach"
+    body = b"Egg!" + chunk(b"head", b"abc") + group(b"Fold", layer, other) + chunk(b"Utf8", title.encode()) + chunk(b"Utf8", b"Comp 1") + b"ogon po blokach"
     size = len(body) - len(b"ogon po blokach")
     return b"RIFX" + struct.pack(">I", size) + body
 
@@ -169,3 +169,46 @@ def test_lasting_failure_says_why(after_effects, tmp_path):
     with pytest.raises(template.TemplateError, match="brak miejsca"):
         template._frame(b"projekt", tmp_path)
     assert runs() == 3
+
+
+# --- podmiana szablonu ---
+
+def test_new_template_goes_in_only_when_it_can_take_a_title(places, mogrt):
+    good = mogrt.read_bytes()
+    template.replace(places, good)
+    with pytest.raises(template.TemplateError):
+        template.replace(places, b"nie szablon")
+    assert places.template.read_bytes() == good and not places.template_before.exists()
+    template.replace(places, good + b"")
+    assert places.template_before.exists()
+    template.restore(places)
+    assert places.template.exists() and places.template_before.exists()
+
+
+def test_template_without_the_right_composition_is_refused(places, mogrt, monkeypatch):
+    monkeypatch.setattr(template, "COMPOSITION", "Inna")
+    with pytest.raises(template.TemplateError, match="Inna"):
+        template.replace(places, mogrt.read_bytes())
+    assert not places.template.exists()
+
+
+def test_restore_without_a_previous_template(places):
+    with pytest.raises(template.TemplateError, match="poprzedniego"):
+        template.restore(places)
+
+
+@pytest.mark.parametrize("size, fine", [("2160x3840", True), ("1080x1920", False)])
+def test_frame_must_have_the_size_of_a_reel(mogrt, tmp_path, monkeypatch, size, fine):
+    from shortmanager import media
+    pictures = iter(("red", "blue"))
+
+    def frame(project, folder):
+        out = tmp_path / f"{next(pictures)}.tif"
+        media.run_ffmpeg(["-f", "lavfi", "-i", f"color={out.stem}:s={size}", "-frames:v", "1", str(out)])
+        return out
+    monkeypatch.setattr(template, "_frame", frame)
+    if fine:
+        assert template.render(Template(mogrt), "NOWY", tmp_path, tmp_path / "wzor.json").name == "blue.tif"
+    else:
+        with pytest.raises(template.TemplateError, match="2160"):
+            template.render(Template(mogrt), "NOWY", tmp_path, tmp_path / "wzor.json")

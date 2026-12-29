@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from shortmanager import gemini, links, youtube
+from shortmanager import gemini, links, photos, template, youtube
 from shortmanager import places as places_module
 from shortmanager.downloader import Downloader
 from shortmanager.pipeline import Pipeline
@@ -16,6 +16,7 @@ from shortmanager.settings import Settings
 from shortmanager.thinker import Thinker
 
 from test_guidelines import SAMPLE, docx, paragraph
+from test_template import mogrt  # noqa: F401
 
 KEY = "AIza" + "TajnyKluczKtoregoNieWolnoPokazac1234"
 FILM = "aaaaaaaaaaa"
@@ -345,3 +346,71 @@ def test_page_may_show_only_its_own_pictures(w):
     policy = connection.getresponse().getheader("Content-Security-Policy")
     connection.close()
     assert "img-src 'self' data:" in policy and "default-src 'self'" in policy and "http" not in policy
+
+
+# --- zdjęcia, szablon i folder na filmy ---
+
+def sent(data):
+    return {"file": base64.b64encode(data).decode()}
+
+
+def test_photos_in_settings(w, places, monkeypatch):
+    (places.faces / "Mój Patec.jpg").write_bytes(b"\xff\xd8obraz")
+    assert w.get("/api/settings")[1]["faces"] == ["Mój Patec.jpg"]
+    connection = http.client.HTTPConnection("127.0.0.1", w.port, timeout=5)
+    connection.request("GET", "/api/faces/M%C3%B3j%20Patec.jpg")
+    answer = connection.getresponse()
+    assert (answer.status, answer.getheader("Content-Type"), answer.read()) == (200, "image/jpeg", b"\xff\xd8obraz")
+    connection.close()
+    assert w.get("/api/faces/..%2Fustawienia.json")[0] == 404 and w.get("/api/faces/nie_ma.jpg")[0] == 404
+    monkeypatch.setattr(photos, "add", lambda folder, data: (folder / "nowe.jpg").write_bytes(data))
+    assert w.post("/api/faces", sent(b"x" * 300_000))[1]["faces"] == ["Mój Patec.jpg", "nowe.jpg"]
+    assert w.post("/api/faces/M%C3%B3j%20Patec.jpg/remove")[1]["faces"] == ["nowe.jpg"]
+    assert w.post("/api/faces/nie_ma.jpg/remove")[0] == 404
+
+
+def test_photo_that_is_no_good_is_explained(w):
+    status, answer = w.post("/api/faces", sent(b"to nie zdjecie"))
+    assert status == 400 and "odczytać" in answer["error"] and w.store.journal() == []
+
+
+def test_template_in_settings(w, places, mogrt, monkeypatch):
+    monkeypatch.setattr(template, "missing", lambda found: ["czcionka Veneer-Regular"])
+    assert w.get("/api/template")[1] == {"title": "", "missing": [], "previous": False}
+    assert w.post("/api/template", sent(b"zle"))[0] == 400
+    assert w.post("/api/template", sent(mogrt.read_bytes()))[1] == {"title": "STARY (TYTUŁ) COŚ", "missing": ["czcionka Veneer-Regular"], "previous": False}
+    assert w.post("/api/template/restore")[0] == 400
+    w.post("/api/template", sent(mogrt.read_bytes()))
+    assert w.post("/api/template/restore")[1]["previous"] is True
+
+
+def test_folder_for_films_moves_only_when_nothing_is_going_on(w, places, tmp_path):
+    old, new = places.films, tmp_path / "nowy dysk"
+    new.mkdir()
+    w.picked = str(new)
+    assert w.get("/api/settings")[1]["work_folder"] == str(places.work)
+    short = w.film_with_reel()
+    film = old / f"{FILM}.mp4"
+    film.write_bytes(b"film")
+    w.store.update_film(FILM, file=str(film))
+    for change, back in ((lambda: w.store.update_film(FILM, status="queued"), lambda: w.store.update_film(FILM, status="done")),
+                         (lambda: w.store.update_short(short, status="waiting_folder"), lambda: w.store.update_short(short, status="done")),
+                         (lambda: w.store.add_download("u", "TikTok", "", "mp4", 1080), lambda: w.store.update_download(1, status="done"))):
+        change()
+        status, answer = w.post("/api/settings/choose-folder", {"which": "work_folder"})
+        assert status == 409 and "kolej" in answer["error"] and places.films == old
+        back()
+    status, view = w.post("/api/settings/choose-folder", {"which": "work_folder"})
+    assert (status, view["work_folder"], view["downloads_folder"]) == (200, str(new), str(new / "pobrane"))
+    assert places.films == new / "filmy" and places.films.is_dir() and w.settings.get("work_folder") == str(new)
+    assert film.exists()  # dotychczasowe filmy zostają na miejscu…
+    w.post(f"/api/films/{FILM}/remove")
+    assert not film.exists()  # …i dalej znikają razem z wpisem
+
+
+def test_folder_for_films_must_be_writable(w, places, tmp_path):
+    locked = tmp_path / "zamkniety"
+    locked.mkdir(mode=0o500)
+    w.picked = str(locked)
+    status, answer = w.post("/api/settings/choose-folder", {"which": "work_folder"})
+    assert status == 400 and "zapis" in answer["error"] and w.settings.get("work_folder") == "" and places.films.is_dir()

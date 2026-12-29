@@ -1,5 +1,6 @@
-// Pomocnik Short Managera: znajduje twarze na klatkach (Vision) i sprawdza, czy czcionka jest dostępna.
+// Pomocnik Short Managera: znajduje twarze na klatkach (Vision), porządkuje zdjęcia i sprawdza, czy czcionka jest dostępna.
 //   helper faces a.jpg b.jpg  ->  [{"file":"a.jpg","faces":[{"x":0.1,"y":0.2,"w":0.3,"h":0.4}]}]   (ułamki kadru, y od góry)
+//   helper photo zdjecie.heic zdjecie.jpg  ->  JPEG do 1280 pikseli, obrócony jak trzeba, bez danych o miejscu
 //   helper font Veneer-Regular <foldery z czcionkami…>  ->  {"found":true}
 import AppKit
 import Vision
@@ -29,6 +30,15 @@ func font(_ name: String, in folders: [String]) -> Bool {
     return false
 }
 
+func tidy(_ source: String, to target: String) -> Bool {
+    let look = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1280] as CFDictionary
+    guard let file = CGImageSourceCreateWithURL(URL(fileURLWithPath: source) as CFURL, nil),
+          let picture = CGImageSourceCreateThumbnailAtIndex(file, 0, look),
+          let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: target) as CFURL, "public.jpeg" as CFString, 1, nil) else { return false }
+    CGImageDestinationAddImage(out, picture, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    return CGImageDestinationFinalize(out)
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "faces":
@@ -40,9 +50,11 @@ case "faces":
         lock.withLock { found[index] = result }
     }
     output(zip(files, found).map { ["file": $0, "faces": $1] as [String: Any] })
+case "photo" where arguments.count == 3:
+    exit(tidy(arguments[1], to: arguments[2]) ? 0 : 1)
 case "font" where arguments.count >= 2:
     output(["found": font(arguments[1], in: Array(arguments.dropFirst(2)))])
 default:
-    FileHandle.standardError.write("Użycie: helper faces <pliki> | helper font <nazwa> <foldery>\n".data(using: .utf8)!)
+    FileHandle.standardError.write("Użycie: helper faces <pliki> | helper photo <plik> <wynik> | helper font <nazwa> <foldery>\n".data(using: .utf8)!)
     exit(2)
 }

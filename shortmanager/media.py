@@ -37,11 +37,27 @@ def run_ffmpeg(args, *, duration=None, progress=None, cwd=None):
             raise MediaError(stderr.strip()[-1500:] or f"ffmpeg zakończył się kodem {proc.returncode}")
 
 
+PICTURE = r"Stream #.*Video: (\w+).*?, (\d{2,5})x(\d{2,5})"
+
+
+def _describe(path, before=()):
+    """Opis pliku z nagłówka. Robi go ffmpeg, bo ffprobe nie jest dołączony."""
+    return subprocess.run([FFMPEG, "-hide_banner", "-nostdin", *before, "-i", str(path)], capture_output=True, text=True).stderr
+
+
+def picture_size(path):
+    """Szerokość i wysokość obrazka, także TIFF z After Effects, który nie ma długości."""
+    found = re.search(PICTURE, _describe(path))
+    if not found:
+        raise MediaError("To nie jest czytelny obrazek.")
+    return int(found[2]), int(found[3])
+
+
 def probe(path, before=(), need_video=True):
-    """Podstawowe dane pliku. Czyta nagłówek przez ffmpeg, bo ffprobe nie jest dołączony."""
-    text = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", *before, "-i", str(path)], capture_output=True, text=True).stderr
+    """Podstawowe dane filmu albo dźwięku."""
+    text = _describe(path, before)
     length = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
-    stream = re.search(r"Stream #.*Video: (\w+).*?, (\d{2,5})x(\d{2,5})", text)
+    stream = re.search(PICTURE, text)
     sound = re.search(r"Stream #.*Audio: (\w+)", text)
     if not length or not (stream or sound) or (need_video and not stream):
         raise MediaError(f"To nie jest czytelny plik: {text.strip()[-300:]}")

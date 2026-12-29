@@ -16,7 +16,7 @@ def volume_ready(path):
     return True
 
 
-@dataclass(frozen=True)
+@dataclass
 class Places:
     support: Path  # ustawienia, baza zdjęć, szablon: małe pliki na dysku systemowym
     work: Path     # filmy i pliki robocze: duże, na dysku T7
@@ -36,6 +36,10 @@ class Places:
     @property
     def template(self):
         return self.support / "szablon.mogrt"
+
+    @property
+    def template_before(self):
+        return self.support / "szablon-poprzedni.mogrt"
 
     @property
     def guidelines(self):

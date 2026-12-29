@@ -1,9 +1,10 @@
 """Wytyczne do rolek z pliku Word: odczyt jako tekst, podmiana na nowe i powrót do poprzednich."""
 import io
-import os
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+
+from . import versions
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 MAX_TEXT = 20_000_000  # rozpakowana treść dokumentu
@@ -34,22 +35,12 @@ def checklist(text):
 def replace(places, data):
     """Nowy plik wchodzi dopiero wtedy, gdy da się go przeczytać. Dotychczasowy zostaje obok."""
     _parse(data)
-    new = places.guidelines.with_suffix(".nowe")
-    new.write_bytes(data)
-    if places.guidelines.exists():
-        os.replace(places.guidelines, places.guidelines_before)
-    os.replace(new, places.guidelines)
+    versions.put(places.guidelines, places.guidelines_before, data)
 
 
 def restore(places):
-    """Zamienia obecne wytyczne z poprzednimi, więc drugie kliknięcie cofa pierwsze."""
-    if not places.guidelines_before.exists():
+    if not versions.back(places.guidelines, places.guidelines_before):
         raise BadGuidelines("Nie ma poprzedniego pliku z wytycznymi.")
-    aside = places.guidelines.with_suffix(".nowe")
-    os.replace(places.guidelines_before, aside)
-    if places.guidelines.exists():
-        os.replace(places.guidelines, places.guidelines_before)
-    os.replace(aside, places.guidelines)
 
 
 def _parse(data):
