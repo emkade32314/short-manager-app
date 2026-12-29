@@ -7,19 +7,9 @@ from . import faces, gemini, layout, media, moments, render, template, youtube
 
 
 class Steps:
-    def __init__(self, places, settings):
+    def __init__(self, places, settings, client=None):
         self.places, self.settings = places, settings
-        self._clients = {}
-
-    def _client(self, models):
-        """Ten sam klient, dopóki nie zmienią się klucze ani modele: pamięta, które limity się skończyły."""
-        keys = self.settings.get("gemini_keys")
-        if not keys:
-            raise gemini.GeminiKeyError("Nie ma klucza Gemini.")
-        known = (tuple(keys), tuple(models))
-        if known not in self._clients:
-            self._clients[known] = gemini.Gemini(keys, models)
-        return self._clients[known]
+        self._client = client or gemini.Clients(settings)
 
     @contextmanager
     def _workspace(self, film):

@@ -1,4 +1,4 @@
-"""Stan programu w SQLite: filmy, rolki i dziennik błędów. Przeżywa restart w dowolnym momencie."""
+"""Stan programu w SQLite: filmy, rolki, pomysły i dziennik błędów. Przeżywa restart w dowolnym momencie."""
 import json
 import re
 import sqlite3
@@ -18,12 +18,20 @@ CREATE TABLE IF NOT EXISTS shorts (
     latest_start_s REAL, first_words TEXT, why TEXT, score REAL, opening TEXT,
     status TEXT NOT NULL DEFAULT 'queued', progress REAL NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '', file TEXT
 );
+CREATE TABLE IF NOT EXISTS idea_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', message TEXT NOT NULL DEFAULT '',
+    work TEXT, attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ideas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT, done INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, area TEXT NOT NULL, what TEXT NOT NULL,
     why TEXT NOT NULL, todo TEXT NOT NULL, details TEXT NOT NULL
 );
 """
-JSON_FIELDS = {"moments", "opening"}
+JSON_FIELDS = {"moments", "opening", "work", "body"}
 SHORT_FIELDS = ("pair", "part", "title", "start_s", "end_s", "latest_start_s", "first_words", "why", "score")
 
 _SECRETS = [
@@ -99,6 +107,51 @@ class Store:
 
     def update_short(self, short_id, **fields):
         self._update("shorts", short_id, fields)
+
+    def add_idea_job(self, topic):
+        return self._run("INSERT INTO idea_jobs (topic, created) VALUES (?, ?)", (topic, time.time())).lastrowid
+
+    def idea_jobs(self):
+        return self._rows("SELECT * FROM idea_jobs ORDER BY id")
+
+    def idea_job(self, job_id):
+        return next(iter(self._rows("SELECT * FROM idea_jobs WHERE id = ?", (job_id,))), None)
+
+    def update_idea_job(self, job_id, **fields):
+        self._update("idea_jobs", job_id, fields)
+
+    def remove_idea_job(self, job_id):
+        self._run("DELETE FROM idea_jobs WHERE id = ?", (job_id,))
+
+    def finish_idea_job(self, job_id, ideas):
+        """Pomysły na listę, a zlecenie z listy, w jednym ruchu. Odwołane zlecenie nie zostawia pomysłów."""
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                if self._db.execute("DELETE FROM idea_jobs WHERE id = ?", (job_id,)).rowcount:
+                    self._db.executemany("INSERT INTO ideas (title, body, created) VALUES (?, ?, ?)",
+                                         [(i["title"], json.dumps(i, ensure_ascii=False), time.time()) for i in ideas])
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def ideas(self):
+        """Same nazwy. Treść jednego pomysłu daje `idea`."""
+        return self._rows("SELECT id, title, done, created FROM ideas WHERE NOT removed ORDER BY id")
+
+    def idea(self, idea_id):
+        return next(iter(self._rows("SELECT * FROM ideas WHERE id = ? AND NOT removed", (idea_id,))), None)
+
+    def idea_titles(self):
+        """Wszystkie nazwy, także usuniętych, żeby nie wracały w nowych pomysłach."""
+        return [row["title"] for row in self._rows("SELECT title FROM ideas ORDER BY id")]
+
+    def update_idea(self, idea_id, **fields):
+        self._update("ideas", idea_id, fields)
+
+    def remove_idea(self, idea_id):
+        self._run("UPDATE ideas SET removed = 1, body = NULL WHERE id = ?", (idea_id,))
 
     def log(self, area, what, why="", todo="", details=""):
         """Wpis w dzienniku: co robił program, co się stało, dlaczego i co z tym zrobić."""

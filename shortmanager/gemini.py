@@ -2,6 +2,7 @@
 import base64
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -168,3 +169,17 @@ class Gemini:
         if not texts:
             raise ValueError(candidates[0].get("finishReason") or answer.get("promptFeedback") or "pusta")
         return parse_json("".join(texts))
+
+
+class Clients:
+    """Ten sam klient, dopóki nie zmienią się klucze ani modele: pamięta, które limity się skończyły."""
+
+    def __init__(self, settings):
+        self._settings, self._known, self._lock = settings, {}, threading.Lock()
+
+    def __call__(self, models):
+        keys = self._settings.get("gemini_keys")
+        if not keys:
+            raise GeminiKeyError("Nie ma klucza Gemini. Wklej go w Ustawieniach.")
+        with self._lock:
+            return self._known.setdefault((tuple(keys), tuple(models)), Gemini(keys, models))

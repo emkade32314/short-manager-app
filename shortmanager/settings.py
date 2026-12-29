@@ -10,6 +10,7 @@ DEFAULTS = {
     "render_folder": "",
     "gemini_keys": [],
     "shorts_models": [],  # puste = kolejność domyślna z gemini.py
+    "ideas_models": [],
 }
 SECRETS = {"gemini_keys"}
 IMAGES = {".jpg", ".jpeg", ".png", ".webp"}
