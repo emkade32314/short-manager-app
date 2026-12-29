@@ -50,6 +50,11 @@ class Places:
         """Gotowe rolki, które czekają na niedostępny folder docelowy."""
         return self.work / "gotowe"
 
+    @property
+    def disk_name(self):
+        """Nazwa dysku z filmami, taka jak w Finderze."""
+        return self.work.parts[2] if self.work.parts[1] == "Volumes" else "z filmami"
+
     def work_disk_ready(self):
         return volume_ready(self.work)
 

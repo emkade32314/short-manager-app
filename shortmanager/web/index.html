@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Short Manager</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <nav aria-label="Zakładki">
+    <button data-page="shorts" aria-current="page">Shorts</button>
+    <button data-page="reels">Reels</button>
+    <button data-page="downloader">Downloader</button>
+    <button data-page="settings">Ustawienia</button>
+    <span class="quiet disk" id="disk"></span>
+  </nav>
+  <div id="problems" role="status"></div>
+
+  <main>
+    <section id="shorts">
+      <form class="bar" id="add">
+        <textarea id="links" rows="1" aria-label="Linki do filmów z YouTube" placeholder="Wklej link do filmu z YouTube"></textarea>
+        <button class="main">Dodaj</button>
+      </form>
+      <p class="note" id="add-note" role="status"></p>
+      <div id="films"></div>
+    </section>
+
+    <section id="reels" hidden><p class="quiet">Pomysły na reelsy pojawią się tu w następnej części prac.</p></section>
+    <section id="downloader" hidden><p class="quiet">Pobieranie z YouTube, TikToka, Instagrama i Facebooka pojawi się tu w następnej części prac.</p></section>
+
+    <section id="settings" hidden>
+      <div class="row">
+        <div class="grow"><b>Folder na gotowe rolki</b><span class="quiet" id="folder"></span></div>
+        <button id="choose-folder">Zmień</button>
+      </div>
+      <div class="row top">
+        <div class="grow">
+          <b>Klucze Gemini</b>
+          <span class="quiet">Gdy na jednym skończy się limit, program przechodzi na następny.</span>
+          <div id="keys"></div>
+          <form class="bar" id="add-key">
+            <input id="key" type="password" autocomplete="off" spellcheck="false" aria-label="Nowy klucz Gemini" placeholder="Wklej nowy klucz">
+            <button>Dodaj klucz</button>
+          </form>
+          <p class="note" id="key-note" role="status"></p>
+        </div>
+      </div>
+      <div class="row">
+        <div class="grow"><b><label for="model">Model, który ogląda filmy</label></b><span class="quiet">Gdy jest zajęty, program bierze kolejny.</span></div>
+        <select id="model"><option value="">Wybiera program</option></select>
+      </div>
+      <div class="row top">
+        <div class="grow"><b>Dziennik błędów</b><div id="journal"></div></div>
+      </div>
+      <p class="quiet" id="version"></p>
+    </section>
+  </main>
+</div>
+
+<dialog id="rename">
+  <form method="dialog">
+    <b><label for="new-title">Nowy tytuł</label></b>
+    <input id="new-title" maxlength="60" autocomplete="off">
+    <span class="quiet">Ta jedna rolka wyrenderuje się ponownie. Poprzednia zniknie, gdy nowa będzie gotowa.</span>
+    <p class="note bad" id="rename-note" role="alert"></p>
+    <div class="buttons"><button type="button" data-close>Anuluj</button><button class="main" id="rename-save">Zapisz tytuł</button></div>
+  </form>
+</dialog>
+
+<dialog id="remove">
+  <form method="dialog">
+    <b>Usunąć film z listy?</b>
+    <span class="quiet" id="remove-text"></span>
+    <div class="buttons"><button type="button" data-close>Anuluj</button><button class="danger" id="remove-yes">Usuń film</button></div>
+  </form>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>

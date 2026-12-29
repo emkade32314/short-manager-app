@@ -1,0 +1,199 @@
+import http.client
+import json
+import threading
+
+import pytest
+
+from shortmanager import gemini
+from shortmanager import places as places_module
+from shortmanager.pipeline import Pipeline
+from shortmanager.server import App, make_server
+from shortmanager.settings import Settings
+
+KEY = "AIza" + "TajnyKluczKtoregoNieWolnoPokazac1234"
+FILM = "aaaaaaaaaaa"
+
+
+class World:
+    def __init__(self, places, store):
+        self.places, self.store, self.revealed, self.picked = places, store, [], None
+        self.settings = Settings(places.settings_file)
+        self.settings.update({"gemini_keys": [KEY], "render_folder": "/gdzies/rolki"})
+        self.pipeline = Pipeline(places, self.settings, store, steps=None)
+        self.app = App(places, self.settings, store, self.pipeline, reveal=self.revealed.append, choose_folder=lambda: self.picked,
+                       models=self.models)
+        self.server = make_server(self.app, 0)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
+
+    def models(self, key):
+        if "Zly" in key:
+            raise gemini.GeminiKeyError("Gemini nie przyjmuje klucza.")
+        return ["gemini-9-pro", "gemini-9-flash"]
+
+    def call(self, method, path, body=None, headers=None, raw=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        headers = {**({"Content-Type": "application/json"} if method == "POST" else {}), **(headers or {})}
+        connection.request(method, path, raw if raw is not None else (json.dumps(body or {}) if method == "POST" else None), headers)
+        response = connection.getresponse()
+        content = response.read()
+        connection.close()
+        kind = response.getheader("Content-Type") or ""
+        return response.status, json.loads(content) if "json" in kind else content.decode()
+
+    def get(self, path, **kw):
+        return self.call("GET", path, **kw)
+
+    def post(self, path, body=None, **kw):
+        return self.call("POST", path, body, **kw)
+
+    def film_with_reel(self, **fields):
+        self.store.add_film(FILM, f"https://www.youtube.com/watch?v={FILM}")
+        self.store.update_film(FILM, title="Film", status="done", moments={"windows": {}, "done": True})
+        self.store.add_shorts(FILM, [{"title": "TYTUŁ", "start_s": 10, "end_s": 50}])
+        short = self.store.shorts(FILM)[0]
+        self.store.update_short(short["id"], **{"status": "done", "opening": {"kind": "cold_open", "start_s": 10, "end_s": 50, "hook": {"start_s": 1, "end_s": 4}}, **fields})
+        return short["id"]
+
+
+@pytest.fixture
+def w(places, store):
+    world = World(places, store)
+    yield world
+    world.server.shutdown()
+
+
+def test_screen_and_its_files(w):
+    for path, word in (("/", "Short Manager"), ("/app.js", "api/state"), ("/style.css", "color")):
+        status, content = w.get(path)
+        assert status == 200 and word in content
+
+
+@pytest.mark.parametrize("path", ["/../settings.py", "/%2e%2e/settings.py", "/server.py", "/api/nic", "/web/index.html"])
+def test_nothing_else_is_served(w, path):
+    assert w.get(path)[0] == 404
+
+
+def test_whole_way_through_the_api(w):
+    status, answer = w.post("/api/films", {"text": f"https://youtu.be/{FILM} bzdura"})
+    assert status == 200 and answer == {"added": [FILM], "existing": [], "bad": ["bzdura"]}
+    state = w.get("/api/state")[1]
+    assert state["films"][0]["id"] == FILM and state["films"][0]["status"] == "queued" and state["films"][0]["shorts"] == []
+    assert state["version"] == "1.0.0"
+    assert w.post(f"/api/films/{FILM}/remove")[0] == 200
+    assert w.get("/api/state")[1]["films"] == []
+
+
+def test_reel_on_the_screen(w):
+    w.film_with_reel(file="/tajne/miejsce/TYTUŁ.mp4")
+    reel = w.get("/api/state")[1]["films"][0]["shorts"][0]
+    assert reel["length"] == 43 and reel["opening"] == "cold_open" and reel["title"] == "TYTUŁ"
+    assert "file" not in reel and "/tajne" not in json.dumps(reel)
+
+
+def test_new_title(w):
+    short = w.film_with_reel()
+    assert w.post(f"/api/shorts/{short}/title", {"title": "nowy"})[0] == 200
+    assert w.store.short(short)["title"] == "NOWY" and w.store.short(short)["status"] == "queued"
+    status, answer = w.post(f"/api/shorts/{short}/title", {"title": " "})
+    assert status == 400 and answer["error"] == "Wpisz tytuł."
+
+
+def test_retry(w):
+    short = w.film_with_reel(status="error")
+    assert w.post(f"/api/films/{FILM}/retry")[0] == 200
+    assert w.store.short(short)["status"] == "queued"
+
+
+def test_reveal_only_what_the_program_made(w, tmp_path):
+    file = tmp_path / "TYTUŁ.mp4"
+    file.write_bytes(b"x")
+    short = w.film_with_reel(file=str(file))
+    assert w.post(f"/api/shorts/{short}/reveal", {"file": "/etc/passwd"})[0] == 200
+    assert w.revealed == [str(file)]
+    file.unlink()
+    assert w.post(f"/api/shorts/{short}/reveal")[0] == 404
+    assert w.post("/api/shorts/999/reveal")[0] == 404
+    assert len(w.revealed) == 1
+
+
+@pytest.mark.parametrize("headers", [{"Host": "zly.pl"}, {"Host": "zly.pl:8770"}, {"Origin": "https://zly.pl"}, {"Origin": "null"}])
+def test_strangers_are_refused(w, headers):
+    assert w.get("/api/state", headers=headers)[0] == 403
+    assert w.post("/api/films", {"text": f"https://youtu.be/{FILM}"}, headers=headers)[0] == 403
+    assert not w.store.films()
+
+
+def test_own_page_is_let_in(w):
+    assert w.get("/api/state", headers={"Host": f"localhost:{w.port}", "Origin": f"http://localhost:{w.port}"})[0] == 200
+
+
+def test_only_json_is_accepted(w):
+    good = json.dumps({"text": f"https://youtu.be/{FILM}"})
+    assert w.post("/api/films", raw=good, headers={"Content-Type": "text/plain"})[0] == 415
+    assert w.post("/api/films", raw="{zle")[0] == 400
+    assert w.post("/api/films", raw="[1]")[0] == 400
+    assert w.post("/api/films", {"text": 5})[0] == 400
+    assert w.post("/api/films", raw="x" * 300_000)[0] == 413
+    assert not w.store.films()
+
+
+def test_key_never_leaves_the_program(w):
+    w.store.log("Shorts", f"klucz {KEY}")
+    w.post("/api/settings", {"add_gemini_key": "AIza" + "DrugiKluczTezTajny999999999999995678"})
+    for path in ("/api/state", "/api/settings", "/api/journal", "/"):
+        content = json.dumps(w.get(path)[1])
+        assert KEY not in content and "DrugiKlucz" not in content
+    keys = w.get("/api/settings")[1]["gemini_keys"]
+    assert keys == {"count": 2, "tails": ["1234", "5678"]}
+
+
+def test_adding_and_removing_keys(w):
+    status, answer = w.post("/api/settings", {"add_gemini_key": "AIzaZlyKlucz"})
+    assert status == 400 and "nie przyjmuje" in answer["error"]
+    assert w.post("/api/settings", {"add_gemini_key": KEY})[0] == 400  # już jest
+    assert w.settings.get("gemini_keys") == [KEY]
+    assert w.post("/api/settings", {"remove_gemini_key": "1234"})[0] == 200
+    assert w.settings.get("gemini_keys") == []
+
+
+def test_model(w):
+    assert w.get("/api/models")[1]["models"] == ["gemini-9-pro", "gemini-9-flash"]
+    assert w.post("/api/settings", {"model": "gemini-9-pro"})[0] == 200
+    chosen = w.settings.get("shorts_models")
+    assert chosen[0] == "gemini-9-pro" and chosen[1:] == gemini.DEFAULT_MODELS
+    assert w.get("/api/settings")[1]["model"] == "gemini-9-pro"
+    w.post("/api/settings", {"model": ""})
+    assert w.settings.get("shorts_models") == [] and w.get("/api/settings")[1]["model"] == ""
+
+
+def test_settings_that_do_not_exist(w):
+    assert w.post("/api/settings", {"work_folder": "/etc"})[0] == 400
+    assert w.post("/api/settings", {"gemini_keys": ["x"]})[0] == 400
+    assert w.settings.get("gemini_keys") == [KEY]
+
+
+def test_folder_is_picked_in_a_system_window(w, tmp_path):
+    w.picked = str(tmp_path)
+    assert w.post("/api/settings/choose-folder")[1]["render_folder"] == str(tmp_path)
+    w.picked = None  # anulowane
+    assert w.post("/api/settings/choose-folder")[1]["render_folder"] == str(tmp_path)
+
+
+def test_problems_are_named_at_the_top(w, monkeypatch):
+    assert w.get("/api/state")[1]["problems"] == []
+    monkeypatch.setattr(places_module, "volume_ready", lambda path: False)
+    w.settings.update({"render_folder": "", "gemini_keys": []})
+    text = " ".join(p["text"] for p in w.get("/api/state")[1]["problems"])
+    assert "dysk" in text and "folder" in text and "klucz" in text
+
+
+def test_reels_waiting_for_the_folder_are_a_problem(w):
+    w.film_with_reel(status="waiting_folder")
+    assert "niedostępny" in w.get("/api/state")[1]["problems"][0]["text"]
+
+
+def test_journal(w):
+    w.store.log("Shorts", "Coś się stało", why="bo tak", todo="Zrób to", details="szczegóły")
+    entry, = w.get("/api/journal")[1]["entries"]
+    assert (entry["what"], entry["todo"]) == ("Coś się stało", "Zrób to")

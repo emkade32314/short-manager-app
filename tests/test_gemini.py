@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from shortmanager import gemini
 from shortmanager.gemini import Gemini, GeminiBusy, GeminiError, GeminiKeyError, as_list, image, parse_json, text
 
 OK = (200, {"candidates": [{"content": {"parts": [{"text": "myślę", "thought": True}, {"text": '{"ok": 1}'}]}}]})
@@ -149,3 +150,16 @@ def test_image_part(tmp_path):
 
 def test_list_packed_in_an_object():
     assert as_list({"moments": [1]}) == [1] and as_list([1]) == [1] and as_list({"a": 2}) == [] and as_list(None) == []
+
+
+def test_available_models():
+    def transport(url, headers, body, timeout):
+        assert "tajny" not in url and headers["x-goog-api-key"] == "tajny" and body is None
+        names = {"gemini-9-pro": "generateContent", "gemini-9-flash-tts": "generateContent", "gemini-embedding-1": "embedContent", "gemma-9": "generateContent"}
+        return 200, {"models": [{"name": f"models/{n}", "supportedGenerationMethods": [m]} for n, m in names.items()]}
+    assert gemini.available("tajny", transport) == ["gemini-9-pro"]
+
+
+def test_bad_key_is_recognised_before_it_is_saved():
+    with pytest.raises(gemini.GeminiKeyError):
+        gemini.available("zly", lambda *a: (400, {}))

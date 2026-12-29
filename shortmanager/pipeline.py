@@ -19,10 +19,15 @@ ACTIVE = ("downloading", "analyzing", "faces", "rendering")
 # Błędy, których ponowienie nie naprawi, i co ma z nimi zrobić człowiek.
 FOR_THE_USER = {
     youtube.VideoUnavailable: "Sprawdź, czy film jest publiczny, i dodaj go jeszcze raz.",
-    youtube.NotEnoughSpace: "Zwolnij miejsce na dysku T7 i kliknij „Spróbuj ponownie”.",
+    youtube.NotEnoughSpace: "Zwolnij miejsce na dysku z filmami i kliknij „Spróbuj ponownie”.",
     gemini.GeminiKeyError: "Sprawdź klucz Gemini w Ustawieniach.",
     faces.NoPhotos: "Dodaj zdjęcia Pateca w Ustawieniach.",
 }
+
+
+def pieces_length(short):
+    """Ile sekund potrwa rolka, razem ze wstawką na początku."""
+    return round(sum(length for _, length in render.pieces(short["opening"] or {**short, "hook": None})))
 
 
 class Missing(Exception):
@@ -304,7 +309,7 @@ class Pipeline:
     def _failed(self, film, error):
         attempts = film["attempts"] + 1
         if not self.places.work_disk_ready():
-            self._wait(film, 0, "Podłącz dysk T7. Praca ruszy sama.")
+            self._wait(film, 0, f"Podłącz dysk {self.places.disk_name}. Praca ruszy sama.")
         elif isinstance(error, tuple(FOR_THE_USER)):
             self._give_up(film, str(error), next(todo for kind, todo in FOR_THE_USER.items() if isinstance(error, kind)))
         elif isinstance(error, Missing):

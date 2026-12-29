@@ -7,7 +7,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
+API = "https://generativelanguage.googleapis.com/v1beta/models"
+URL = API + "/{}:generateContent"
 DEFAULT_MODELS = ["gemini-4-helium", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash",
                   "gemini-3-flash-preview", "gemini-3.5-flash-lite"]
 # Do porównywania twarzy wystarcza szybki model. Mocniejsze mają na darmowym kluczu 20 zapytań dziennie, więc idą na film.
@@ -74,6 +75,20 @@ def _http(url, headers, body, timeout):
             return error.code, json.load(error)
         except ValueError:
             return error.code, {}
+
+
+def available(key, transport=_http):
+    """Modele, które ten klucz może zapytać o film. Samo pytanie o listę nie zużywa limitu."""
+    try:
+        status, answer = transport(f"{API}?pageSize=200", {"x-goog-api-key": key}, None, 20)
+    except OSError as error:
+        raise GeminiError("Nie ma połączenia z Gemini. Sprawdź internet.") from error
+    if status in (400, 401, 403):
+        raise GeminiKeyError("Gemini nie przyjmuje tego klucza.")
+    if status != 200:
+        raise GeminiError("Gemini teraz nie odpowiada. Spróbuj za chwilę.")
+    names = [m["name"].split("/")[-1] for m in answer.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
+    return [n for n in names if re.fullmatch(r"gemini-[\d.]+-[\w.-]+", n) and not re.search(r"tts|image|audio|live|embedding|robotics|computer", n)]
 
 
 def _retry_delay(answer):

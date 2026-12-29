@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 DEFAULTS = {
+    "work_folder": "",    # filmy i pliki robocze
     "render_folder": "",
     "gemini_keys": [],
     "shorts_models": [],  # puste = kolejność domyślna z gemini.py
