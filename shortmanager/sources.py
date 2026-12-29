@@ -123,7 +123,7 @@ def _ask_wikipedia(url, fetch):
     raise Unavailable("Wikipedia teraz nie odpowiada.")
 
 
-def wikipedia(query, lang="pl", limit=2, fetch=_fetch):
+def wikipedia(query, lang="pl", limit=1, fetch=_fetch):
     """Najlepiej pasujące artykuły, które mają treść. Pusta lista oznacza, że takich nie ma."""
     site = f"https://{lang if lang in ('pl', 'en') else 'pl'}.wikipedia.org/w/api.php?"
 

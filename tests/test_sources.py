@@ -67,6 +67,7 @@ def test_wikipedia_skips_pages_without_content():
                   "Kopalnia": {"extract": "Kopalnia działa od lat. " * 40}, "Kopalnia 2": {"extract": "Druga kopalnia. " * 40}, "Kopalnia 3": {"extract": "x" * 999}})
     found = sources.wikipedia("kopalnia & szyb", limit=2, fetch=fetch)
     assert [s.title for s in found] == ["Kopalnia", "Kopalnia 2"]
+    assert len(sources.wikipedia("kopalnia", fetch=fetch)) == 1
     assert found[0].url == "https://pl.wikipedia.org/wiki/Kopalnia" and found[0].text.startswith("Kopalnia działa")
     assert "kopalnia+%26+szyb" in fetch.asked[0] and fetch.asked[0].startswith("https://pl.wikipedia.org/")
 

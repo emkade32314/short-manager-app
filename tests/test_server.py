@@ -1,5 +1,7 @@
+import base64
 import http.client
 import json
+import random
 import threading
 
 import pytest
@@ -9,6 +11,9 @@ from shortmanager import places as places_module
 from shortmanager.pipeline import Pipeline
 from shortmanager.server import App, make_server
 from shortmanager.settings import Settings
+from shortmanager.thinker import Thinker
+
+from test_guidelines import SAMPLE, docx, paragraph
 
 KEY = "AIza" + "TajnyKluczKtoregoNieWolnoPokazac1234"
 FILM = "aaaaaaaaaaa"
@@ -20,7 +25,8 @@ class World:
         self.settings = Settings(places.settings_file)
         self.settings.update({"gemini_keys": [KEY], "render_folder": "/gdzies/rolki"})
         self.pipeline = Pipeline(places, self.settings, store, steps=None)
-        self.app = App(places, self.settings, store, self.pipeline, reveal=self.revealed.append, choose_folder=lambda: self.picked,
+        self.thinker = Thinker(self.settings, places, store)
+        self.app = App(places, self.settings, store, self.pipeline, self.thinker, reveal=self.revealed.append, choose_folder=lambda: self.picked,
                        models=self.models)
         self.server = make_server(self.app, 0)
         self.port = self.server.server_address[1]
@@ -197,3 +203,68 @@ def test_journal(w):
     w.store.log("Shorts", "Coś się stało", why="bo tak", todo="Zrób to", details="szczegóły")
     entry, = w.get("/api/journal")[1]["entries"]
     assert (entry["what"], entry["todo"]) == ("Coś się stało", "Zrób to")
+
+
+IDEA = {"title": "Utknąłem", "format": "Ciasno", "length_s": 40, "first_second": {"frame": "TAJNY KADR", "sentence": "b", "caption": "c"},
+        "steps": [{"from_s": 0, "to_s": 40, "see": "x", "say": "y"}], "context": "k", "ending": "z", "to_check": [], "checklist": [],
+        "facts": [{"text": "Fakt.", "quote": "cytat", "source_title": "Artykuł", "source_url": "https://pl.wikipedia.org/wiki/A"}]}
+
+
+def with_idea(w):
+    w.store.finish_idea_job(w.store.add_idea_job(""), [IDEA, {**IDEA, "title": "Drugi"}])
+    return w.store.ideas()[0]["id"]
+
+
+def test_list_of_ideas_has_only_names(w):
+    idea = with_idea(w)
+    status, answer = w.get("/api/ideas")
+    assert status == 200 and [i["title"] for i in answer["ideas"]] == ["Utknąłem", "Drugi"] and answer["jobs"] == []
+    assert "TAJNY KADR" not in json.dumps(answer)
+    status, whole = w.get(f"/api/ideas/{idea}")
+    assert status == 200 and whole["body"]["first_second"]["frame"] == "TAJNY KADR" and "https://pl.wikipedia.org/wiki/A" in whole["text"]
+
+
+def test_asking_for_ideas(w):
+    assert w.post("/api/ideas", {"topic": "jaskinie"})[0] == 200
+    job, = w.get("/api/ideas")[1]["jobs"]
+    assert (job["topic"], job["status"]) == ("jaskinie", "queued") and "work" not in job
+    w.store.update_idea_job(job["id"], status="error", message="Nie ma klucza.")
+    w.post(f"/api/idea-jobs/{job['id']}/retry")
+    assert w.get("/api/ideas")[1]["jobs"][0]["status"] == "queued"
+    w.post(f"/api/idea-jobs/{job['id']}/cancel")
+    assert w.get("/api/ideas")[1]["jobs"] == []
+
+
+def test_idea_can_be_done_undone_and_removed(w):
+    idea = with_idea(w)
+    done = lambda: [i["done"] for i in w.get("/api/ideas")[1]["ideas"]]  # noqa: E731
+    w.post(f"/api/ideas/{idea}/done")
+    assert done() == [True, False]
+    w.post(f"/api/ideas/{idea}/undone")
+    assert done() == [False, False]
+    w.post(f"/api/ideas/{idea}/remove")
+    assert done() == [False]
+    for call in (w.get(f"/api/ideas/{idea}"), w.post(f"/api/ideas/{idea}/done"), w.get("/api/ideas/999"), w.post(f"/api/ideas/{idea}/reveal")):
+        assert call[0] == 404
+
+
+def test_guidelines_can_be_replaced_and_restored(w):
+    def send(data):
+        return w.post("/api/guidelines", {"file": base64.b64encode(data).decode()})
+    assert w.get("/api/settings")[1]["guidelines"] == {"title": "", "points": 0, "previous": False}
+    assert send(SAMPLE)[0] == 200
+    assert w.get("/api/settings")[1]["guidelines"] == {"title": "Zasady na próbę", "points": 2, "previous": False}
+    assert send(b"to nie Word") == (400, {"error": "To nie jest dokument Word (.docx)."})
+    assert w.post("/api/guidelines", {"file": "%%%"})[0] == 400
+    assert w.post("/api/guidelines/restore")[0] == 400
+    big = docx(paragraph("Nowe"), "<!--" + "".join(random.choices("abcdefgh", k=900_000)) + "-->")
+    assert len(big) > 250_000 and send(big)[1]["guidelines"] == {"title": "Nowe", "points": 0, "previous": True}
+    assert w.post("/api/guidelines/restore")[1]["guidelines"]["title"] == "Zasady na próbę"
+
+
+def test_models_for_films_and_ideas_are_separate(w):
+    w.post("/api/settings", {"ideas_model": "gemini-9-pro"})
+    view = w.get("/api/settings")[1]
+    assert (view["model"], view["ideas_model"]) == ("", "gemini-9-pro") and w.settings.get("ideas_models")[0] == "gemini-9-pro"
+    w.post("/api/settings", {"ideas_model": ""})
+    assert w.settings.get("ideas_models") == []

@@ -28,7 +28,7 @@ def full(nr=1, **more):
     return {"nr": nr, "title": "Zjechałem 1300 metrów pod ziemię", "format": "Wyczyn z jasnym celem", "length_s": 40,
             "first_second": {"frame": "Klatka rusza w dół", "sentence": "Jeśli lina puści…", "caption": "1300 METRÓW"},
             "steps": [{"from_s": 0, "to_s": 2, "see": "Lina", "say": "Jeśli lina puści…"}, {"from_s": 2, "to_s": 40, "see": "Dno", "say": "Jesteśmy."}],
-            "context": "Najgłębszy szyb w kraju.", "ending": "Widać dno.",
+            "context": "Najgłębszy szyb w kraju.", "to_check": ["Czy wpuszczą z kamerą?", 5, " "], "ending": "Widać dno.",
             "facts": [{"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"}],
             "checklist": [{"nr": 1, "ok": True, "note": "Klatka w ruchu"}, {"nr": 3, "ok": None, "note": "Znasz kanał"}], **more}
 
@@ -63,6 +63,7 @@ def test_whole_idea():
     assert idea["first_second"] == {"frame": "Klatka rusza w dół", "sentence": "Jeśli lina puści…", "caption": "1300 METRÓW"}
     assert [(s["from_s"], s["to_s"]) for s in idea["steps"]] == [(0, 2), (2, 40)]
     assert idea["facts"] == [{"text": "Szyb ma 1300 metrów.", "quote": "Szyb ma głębokość 1300 metrów", "source_title": "Kopalnia", "source_url": MINE.url}]
+    assert idea["to_check"] == ["Czy wpuszczą z kamerą?"]
     assert MINE.text in client.asked[0] and "Pierwszy kadr pokazuje akcję?" in client.asked[0]
 
 
@@ -116,6 +117,6 @@ def test_copied_text_has_everything():
     facts = [{"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"}, {"text": "Bez dowodu."}]
     text = ideas.as_text(write([full(facts=facts)])[0][0])
     for part in ("Zjechałem 1300 metrów pod ziemię", "Wyczyn z jasnym celem", "40 s", "Klatka rusza w dół", "1300 METRÓW", "0:02–0:40", "Dno", "Jesteśmy.",
-                 "Najgłębszy szyb w kraju.", "Szyb ma 1300 metrów.", MINE.url, "Bez dowodu. (do sprawdzenia)", "Widać dno.", "Pierwszy kadr pokazuje akcję?"):
+                 "Najgłębszy szyb w kraju.", "Szyb ma 1300 metrów.", MINE.url, "Bez dowodu. (do sprawdzenia)", "Czy wpuszczą z kamerą?", "Widać dno.", "Pierwszy kadr pokazuje akcję?"):
         assert part in text
     assert json.dumps(text)

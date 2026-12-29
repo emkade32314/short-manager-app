@@ -11,7 +11,8 @@ SKETCH = """Jesteś współtwórcą rolek kanału, którego wytyczne masz wyżej
 
 Wymagania:
 - Każdy pomysł spełnia wytyczne: format z listy, pierwsza sekunda z napięciem albo stawką, osobna historia z wynikiem na końcu.
-- Da się go nagrać z ekipą kilku osób. Nie wymyślaj zdarzeń, które już miały miejsce, ani spotkań, na które nie ma wpływu.
+- Miejsca, przedmioty, rekordy i przepisy istnieją naprawdę. Gdy nie masz pewności, że coś istnieje, wybierz inny pomysł.
+- Da się go nagrać z ekipą kilku osób. Rolka nie może zależeć od przypadku, na który twórca nie ma wpływu.
 - Pomysły różnią się od siebie miejscem i sytuacją. Bierz konkret: nazwane miejsce, przedmiot, przepis, rekord, a nie „opuszczony budynek”.
 - Nie powtarzaj nazw z listy „Już są”.
 - "title" to tytuł rolki według wytycznych.
@@ -27,12 +28,13 @@ WRITE = """Rozpisz każdy z powyższych pomysłów na gotowy koncept dla montaż
 - "steps": przebieg od 0 do końca, 4-7 kroków z czasami w sekundach; "see" co widać, "say" co słychać, dosłownie.
 - "context": co trzeba wiedzieć o miejscu, osobie albo sprawie, 2-4 zdania.
 - "facts": 3-5 zaskakujących ciekawostek, gotowych do powiedzenia w rolce. Bierz je WYŁĄCZNIE z podanych źródeł. "text": jedno zdanie po polsku. "source": numer źródła. "quote": fragment źródła skopiowany znak w znak, w jego języku, który to potwierdza i zawiera te same liczby. Gdy źródła nic nie dają, zostaw mniej ciekawostek.
+- "to_check": 0-3 rzeczy, które trzeba potwierdzić przed nagraniem, bo koncept je zakłada, a źródła o nich nie mówią: czy miejsce istnieje, czy wolno tam wejść i nagrywać, czy ktoś się zgodzi.
 - "ending": jak rolka spełnia obietnicę z pierwszej sekundy.
 - "checklist": ocena każdego punktu checklisty: "nr", "ok" i "note" do 10 słów. "ok" to true, false albo null, gdy bez nagranego filmu lub znajomości kanału nie da się tego ocenić. Oceniaj surowo.
 - Liczby i fakty w całym koncepcie mają pochodzić ze źródeł. Nie zmyślaj ich.
 
 Zwróć tablicę JSON:
-[{"nr": 1, "title": "", "format": "", "length_s": 40, "first_second": {"frame": "", "sentence": "", "caption": ""}, "steps": [{"from_s": 0, "to_s": 2, "see": "", "say": ""}], "context": "", "facts": [{"text": "", "source": 1, "quote": ""}], "ending": "", "checklist": [{"nr": 1, "ok": true, "note": ""}]}]"""
+[{"nr": 1, "title": "", "format": "", "length_s": 40, "first_second": {"frame": "", "sentence": "", "caption": ""}, "steps": [{"from_s": 0, "to_s": 2, "see": "", "say": ""}], "context": "", "facts": [{"text": "", "source": 1, "quote": ""}], "to_check": [""], "ending": "", "checklist": [{"nr": 1, "ok": true, "note": ""}]}]"""
 
 
 class NoIdeas(gemini.GeminiError):
@@ -90,6 +92,7 @@ def as_text(idea):
         ["PRZEBIEG", *(f"{_clock(s['from_s'])}–{_clock(s['to_s'])}  {' / '.join(filter(None, (s['see'], s['say'])))}" for s in idea["steps"])],
         ["KONTEKST", idea["context"]],
         ["CIEKAWOSTKI", *(f"- {f['text']} " + (f"({f['source_title']}: {f['source_url']})" if f["source_url"] else "(do sprawdzenia)") for f in idea["facts"])],
+        ["SPRAWDŹ PRZED NAGRANIEM", *(f"- {c}" for c in idea["to_check"])],
         ["ZAKOŃCZENIE", idea["ending"]],
         ["CHECKLISTA", *(f"- {c['point']} {marks[c['ok']]}" + (f", {c['note']}" if c["note"] else "") for c in idea["checklist"])],
     ]
@@ -144,6 +147,7 @@ def _idea(entry, numbered, checklist):
     return {
         "title": title, "format": _clean(entry.get("format"), 120), "first_second": first, "steps": steps,
         "length_s": _number(entry.get("length_s")) or steps[-1]["to_s"], "context": _clean(entry.get("context"), 1500), "ending": _clean(entry.get("ending")),
+        "to_check": [t for t in map(_clean, entry["to_check"] if isinstance(entry.get("to_check"), list) else []) if t],
         "facts": [_fact(f, numbered) for f in _dicts(entry.get("facts")) if _clean(f.get("text"))],
         "checklist": [{"point": point, "ok": marks.get(n, {}).get("ok") if isinstance(marks.get(n, {}).get("ok"), bool) else None,
                        "note": _clean(marks.get(n, {}).get("note"), 160)} for n, point in enumerate(checklist, 1)],

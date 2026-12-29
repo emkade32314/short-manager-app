@@ -6,12 +6,14 @@ import threading
 import webbrowser
 from pathlib import Path
 
+from .gemini import Clients
 from .pipeline import Pipeline
 from .places import Places
 from .server import App, make_server
 from .settings import Settings, import_from_old
 from .steps import Steps
 from .store import Store
+from .thinker import Thinker
 
 SUPPORT = Path.home() / "Library/Application Support/Short Manager 1"
 OLD_PROGRAM = Path("/Applications/ShortManager")
@@ -34,11 +36,13 @@ def main():
     places.ensure()
     import_from_old(settings, places, OLD_PROGRAM)
     store = Store(places.state_file)
-    pipeline = Pipeline(places, settings, store, Steps(places, settings))
+    clients = Clients(settings)
+    steps = Steps(places, settings, clients)
+    pipeline, thinker = Pipeline(places, settings, store, steps), Thinker(settings, places, store, clients, steps.online)
 
     address = f"http://127.0.0.1:{options.port}/"
     try:
-        server = make_server(App(places, settings, store, pipeline), options.port)
+        server = make_server(App(places, settings, store, pipeline, thinker), options.port)
     except OSError:  # port zajęty, czyli program już działa
         print(f"Program już działa: {address}")
         webbrowser.open(address)
@@ -50,10 +54,12 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     pipeline.start()
+    thinker.start()
     print(f"Short Manager działa: {address}", flush=True)
     if not options.no_browser:
         webbrowser.open(address)
     server.serve_forever()
+    thinker.stop()
     pipeline.stop()
     return 0
 
