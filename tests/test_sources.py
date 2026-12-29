@@ -63,13 +63,21 @@ def wiki(pages, broken=False):
 
 
 def test_wikipedia_skips_pages_without_content():
-    fetch = wiki({"Szyb": {"extract": "", "pageprops": {}}, "Rudna": {"extract": "Rudna może oznaczać: " * 20, "pageprops": {"disambiguation": ""}},
+    fetch = wiki({"Szyb": {"extract": "", "pageprops": {}}, "Rudna kopalnia": {"extract": "Rudna może oznaczać: " * 20, "pageprops": {"disambiguation": ""}},
                   "Kopalnia": {"extract": "Kopalnia działa od lat. " * 40}, "Kopalnia 2": {"extract": "Druga kopalnia. " * 40}, "Kopalnia 3": {"extract": "x" * 999}})
     found = sources.wikipedia("kopalnia & szyb", limit=2, fetch=fetch)
     assert [s.title for s in found] == ["Kopalnia", "Kopalnia 2"]
     assert len(sources.wikipedia("kopalnia", fetch=fetch)) == 1
     assert found[0].url == "https://pl.wikipedia.org/wiki/Kopalnia" and found[0].text.startswith("Kopalnia działa")
     assert "kopalnia+%26+szyb" in fetch.asked[0] and fetch.asked[0].startswith("https://pl.wikipedia.org/")
+
+
+@pytest.mark.parametrize("query, title, fits", [
+    ("czarna pizza węgiel aktywny", "Niemcy", False), ("szczeliny lodowcowe", "Szczelina lodowcowa", True), ("pustynia Wadi Rum", "Wadi Rum", True),
+    ("polski akcent Jordania", "Angelina Jolie", False), ("K2", "K2", True), ("w pustyni i w puszczy", "W kręgu", False)])
+def test_article_must_have_something_to_do_with_the_question(query, title, fits):
+    found = sources.wikipedia(query, fetch=wiki({title: {"extract": "Treść artykułu. " * 40}}))
+    assert [s.title for s in found] == ([title] if fits else [])
 
 
 def test_wikipedia_limits_text_and_language():

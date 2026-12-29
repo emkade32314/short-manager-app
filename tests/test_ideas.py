@@ -13,9 +13,10 @@ CAVE = Source("Jaskinia", "https://pl.wikipedia.org/wiki/Jaskinia", "Najwęższe
 
 class FakeGemini:
     def __init__(self, answer):
-        self.answer, self.asked = answer, []
+        self.answer, self.asked, self.options = answer, [], []
 
     def ask(self, parts, **options):
+        self.options.append(options)
         self.asked.append("\n".join(p["text"] for p in parts))
         return self.answer, "model"
 
@@ -28,14 +29,15 @@ def full(nr=1, **more):
     return {"nr": nr, "title": "Zjechałem 1300 metrów pod ziemię", "format": "Wyczyn z jasnym celem", "length_s": 40,
             "first_second": {"frame": "Klatka rusza w dół", "sentence": "Jeśli lina puści…", "caption": "1300 METRÓW"},
             "steps": [{"from_s": 0, "to_s": 2, "see": "Lina", "say": "Jeśli lina puści…"}, {"from_s": 2, "to_s": 40, "see": "Dno", "say": "Jesteśmy."}],
-            "context": "Najgłębszy szyb w kraju.", "to_check": ["Czy wpuszczą z kamerą?", 5, " "], "ending": "Widać dno.",
-            "facts": [{"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"}],
-            "checklist": [{"nr": 1, "ok": True, "note": "Klatka w ruchu"}, {"nr": 3, "ok": None, "note": "Znasz kanał"}], **more}
+            "context": "Najgłębszy szyb w kraju.", "ending": "Widać dno.",
+            "facts": [{"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"}], **more}
 
 
-def write(answer, sketches=None, found=None):
+def write(answer, sketches=None, found=None, material=None):
     client = FakeGemini(answer)
-    return ideas.write(client, RULES, POINTS, sketches or [sketch()], found or [[MINE]]), client
+    ready, model = ideas.write(client, RULES, sketches or [sketch()], found or [[MINE]], material)
+    assert model == "model"
+    return ready, client
 
 
 def test_sketches_follow_the_rules_and_the_topic():
@@ -63,8 +65,7 @@ def test_whole_idea():
     assert idea["first_second"] == {"frame": "Klatka rusza w dół", "sentence": "Jeśli lina puści…", "caption": "1300 METRÓW"}
     assert [(s["from_s"], s["to_s"]) for s in idea["steps"]] == [(0, 2), (2, 40)]
     assert idea["facts"] == [{"text": "Szyb ma 1300 metrów.", "quote": "Szyb ma głębokość 1300 metrów", "source_title": "Kopalnia", "source_url": MINE.url}]
-    assert idea["to_check"] == ["Czy wpuszczą z kamerą?"]
-    assert MINE.text in client.asked[0] and "Pierwszy kadr pokazuje akcję?" in client.asked[0]
+    assert MINE.text in client.asked[0] and "Zaczynaj od akcji." in client.asked[0]
 
 
 @pytest.mark.parametrize("fact", [
@@ -80,17 +81,50 @@ def test_fact_without_proof_has_no_link(fact):
     assert idea["facts"] == [{"text": fact["text"], "quote": "", "source_title": "", "source_url": ""}]
 
 
-def test_sources_are_numbered_through_all_ideas():
+def test_fact_must_come_from_a_source_of_its_own_idea():
     fact = {"text": "Przejście ma 25 cm.", "source": 2, "quote": "Najwęższe przejście ma 25 centymetrów szerokości"}
-    found, _ = write([full(1), full(2, title="Utknąłem", facts=[fact])], [sketch(), sketch("Utknąłem")], [[MINE], [CAVE]])
-    assert found[1]["facts"][0]["source_url"] == CAVE.url
+    two = [sketch(), sketch("Utknąłem")]
+    found, _ = write([full(1, facts=[fact]), full(2, title="Utknąłem", facts=[fact])], two, [[MINE], [CAVE]])
+    assert [i["facts"][0]["source_url"] for i in found] == ["", CAVE.url]
 
 
-def test_checklist_points_come_from_the_file():
-    (idea,), _ = write([full()])
+def test_material_from_the_link_serves_every_idea_and_is_sent_once():
+    fact = {"text": "Przejście ma 25 cm.", "source": 1, "quote": "Najwęższe przejście ma 25 centymetrów szerokości"}
+    two = [sketch(), sketch("Utknąłem")]
+    found, client = write([full(1, facts=[fact]), full(2, title="Utknąłem", facts=[fact])], two, [[MINE], []], CAVE)
+    assert [i["facts"][0]["source_url"] for i in found] == [CAVE.url] * 2 and client.asked[0].count(CAVE.text) == 1
+
+
+def review(answer, count=1):
+    written, _ = write([full(n, title=f"Pomysł {n}") for n in range(1, count + 1)], [sketch(f"Pomysł {n}") for n in range(1, count + 1)], [[MINE]] * count)
+    client = FakeGemini(answer)
+    return ideas.review(client, RULES, POINTS, written, "model"), client
+
+
+MARKS = [{"nr": 1, "ok": True, "note": "Klatka w ruchu"}, {"nr": 3, "ok": None, "note": "Znasz kanał"}, {"nr": 2, "ok": "tak"}]
+
+
+def test_another_model_marks_the_checklist():
+    (idea,), client = review([{"nr": 1, "reject": "", "checklist": MARKS, "to_check": ["Czy wpuszczą z kamerą?", 5, " "]}])
     assert idea["checklist"] == [{"point": POINTS[0], "ok": True, "note": "Klatka w ruchu"}, {"point": POINTS[1], "ok": None, "note": ""},
                                  {"point": POINTS[2], "ok": None, "note": "Znasz kanał"}]
-    assert ideas.write(FakeGemini([full()]), "zasady", [], [sketch()], [[MINE]])[0]["checklist"] == []
+    assert idea["to_check"] == ["Czy wpuszczą z kamerą?"] and client.options[0]["skip_models"] == {"model"}
+    assert "Klatka rusza w dół" in client.asked[0] and POINTS[1] in client.asked[0]
+
+
+def test_nonsense_is_dropped_and_unmarked_ideas_stay():
+    found, _ = review([{"nr": 1, "reject": "Nikt nie zbiegnie tylu pięter w minutę."}, {"nr": 2, "reject": "", "checklist": MARKS}], count=3)
+    assert [i["title"] for i in found] == ["Pomysł 2", "Pomysł 3"] and [c["ok"] for c in found[1]["checklist"]] == [None] * 3
+
+
+def test_when_everything_is_nonsense_there_are_no_ideas():
+    with pytest.raises(ideas.AllRejected):
+        review([{"nr": 1, "reject": "Tego miejsca nie ma."}])
+
+
+def test_guidelines_without_a_checklist_give_no_marks():
+    written, _ = write([full()])
+    assert ideas.review(FakeGemini([{"nr": 1}]), "zasady", [], written, "model")[0]["checklist"] == []
 
 
 @pytest.mark.parametrize("broken", [{"steps": []}, {"steps": "nie lista"}, {"title": " "}, {"first_second": None}])
@@ -115,7 +149,8 @@ def test_broken_times_do_not_break_the_idea():
 
 def test_copied_text_has_everything():
     facts = [{"text": "Szyb ma 1300 metrów.", "source": 1, "quote": "Szyb ma głębokość 1300 metrów"}, {"text": "Bez dowodu."}]
-    text = ideas.as_text(write([full(facts=facts)])[0][0])
+    written, _ = write([full(facts=facts)])
+    text = ideas.as_text(ideas.review(FakeGemini([{"nr": 1, "checklist": MARKS, "to_check": ["Czy wpuszczą z kamerą?"]}]), RULES, POINTS, written, "model")[0])
     for part in ("Zjechałem 1300 metrów pod ziemię", "Wyczyn z jasnym celem", "40 s", "Klatka rusza w dół", "1300 METRÓW", "0:02–0:40", "Dno", "Jesteśmy.",
                  "Najgłębszy szyb w kraju.", "Szyb ma 1300 metrów.", MINE.url, "Bez dowodu. (do sprawdzenia)", "Czy wpuszczą z kamerą?", "Widać dno.", "Pierwszy kadr pokazuje akcję?"):
         assert part in text

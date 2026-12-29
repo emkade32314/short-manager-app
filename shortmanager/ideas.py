@@ -1,9 +1,9 @@
-"""Pomysły na rolki według wytycznych: najpierw zarysy, potem całe koncepty z ciekawostkami ze sprawdzonych źródeł."""
+"""Pomysły na rolki według wytycznych: zarysy, całe koncepty z ciekawostkami ze sprawdzonych źródeł i ocena innym modelem."""
 import re
 
 from . import gemini, sources
 
-COUNT = 5             # tyle pomysłów z jednego kliknięcia
+COUNT = 6             # tyle zarysów z jednego kliknięcia, część odpada przy ocenie
 SEARCHES = 2          # tyle haseł do Wikipedii na pomysł
 TIMEOUT = 240         # pełna paczka to długa odpowiedź
 
@@ -27,18 +27,31 @@ WRITE = """Rozpisz każdy z powyższych pomysłów na gotowy koncept dla montaż
 - "first_second": "frame" co dokładnie widać, "sentence" pierwsze zdanie, "caption" krótki napis na ekranie.
 - "steps": przebieg od 0 do końca, 4-7 kroków z czasami w sekundach; "see" co widać, "say" co słychać, dosłownie.
 - "context": co trzeba wiedzieć o miejscu, osobie albo sprawie, 2-4 zdania.
-- "facts": 3-5 zaskakujących ciekawostek, gotowych do powiedzenia w rolce. Bierz je WYŁĄCZNIE z podanych źródeł. "text": jedno zdanie po polsku. "source": numer źródła. "quote": fragment źródła skopiowany znak w znak, w jego języku, który to potwierdza i zawiera te same liczby. Gdy źródła nic nie dają, zostaw mniej ciekawostek.
-- "to_check": 0-3 rzeczy, które trzeba potwierdzić przed nagraniem, bo koncept je zakłada, a źródła o nich nie mówią: czy miejsce istnieje, czy wolno tam wejść i nagrywać, czy ktoś się zgodzi.
+- "facts": 2-5 ciekawostek, przy których widz pomyśli „nie wiedziałem”. Nie są nimi: powierzchnia, liczba mieszkańców, data założenia, wpis na listę UNESCO. Bierz je WYŁĄCZNIE ze źródeł wypisanych pod danym pomysłem albo z materiału od twórcy. "text": jedno zdanie po polsku. "source": numer źródła. "quote": fragment źródła skopiowany znak w znak, w jego języku, który to potwierdza i zawiera te same liczby. Gdy źródła nie pasują do pomysłu, zostaw pustą listę.
 - "ending": jak rolka spełnia obietnicę z pierwszej sekundy.
-- "checklist": ocena każdego punktu checklisty: "nr", "ok" i "note" do 10 słów. "ok" to true, false albo null, gdy bez nagranego filmu lub znajomości kanału nie da się tego ocenić. Oceniaj surowo.
-- Liczby i fakty w całym koncepcie mają pochodzić ze źródeł. Nie zmyślaj ich.
+- Liczby i fakty w całym koncepcie mają pochodzić ze źródeł. Nie zmyślaj ich i nie wciskaj ciekawostek w dialog, gdy zatrzymują akcję.
+- Akcja musi być wykonalna, a tytuł, pierwsza sekunda i zakończenie mówić o tym samym.
 
 Zwróć tablicę JSON:
-[{"nr": 1, "title": "", "format": "", "length_s": 40, "first_second": {"frame": "", "sentence": "", "caption": ""}, "steps": [{"from_s": 0, "to_s": 2, "see": "", "say": ""}], "context": "", "facts": [{"text": "", "source": 1, "quote": ""}], "to_check": [""], "ending": "", "checklist": [{"nr": 1, "ok": true, "note": ""}]}]"""
+[{"nr": 1, "title": "", "format": "", "length_s": 40, "first_second": {"frame": "", "sentence": "", "caption": ""}, "steps": [{"from_s": 0, "to_s": 2, "see": "", "say": ""}], "context": "", "facts": [{"text": "", "source": 1, "quote": ""}], "ending": ""}]"""
+
+REVIEW = """Jesteś surowym redaktorem kanału. Powyższe koncepty napisał ktoś inny, a twoim zadaniem jest znaleźć, co w nich nie działa. Pochwały są bezużyteczne.
+
+Dla każdego konceptu:
+- "reject": jedno zdanie, dlaczego odpada, gdy jest niewykonalny (policz czas, odległość i wysokość), sprzeczny sam ze sobą albo oparty na miejscu lub rzeczy, która nie istnieje. W innym razie "".
+- "checklist": wszystkie punkty checklisty. "ok": true tylko wtedy, gdy wskażesz w koncepcie słowa, które punkt spełniają. false, gdy nie spełnia. null, gdy z samego tekstu nie da się tego ocenić, na przykład wyglądu napisu po montażu albo tego, co już było na kanale. "note", do 12 słów: przy true co go spełnia, przy false co konkretnie zmienić, przy null na co ma spojrzeć montażysta.
+- "to_check": 0-3 rzeczy do potwierdzenia przed nagraniem, które koncept zakłada bez dowodu, na przykład czy wolno tam wejść z kamerą.
+
+Zwróć tablicę JSON:
+[{"nr": 1, "reject": "", "checklist": [{"nr": 1, "ok": true, "note": ""}], "to_check": [""]}]"""
 
 
 class NoIdeas(gemini.GeminiError):
     """Gemini odpowiedziało, ale nie ma z tego ani jednego pełnego pomysłu."""
+
+
+class AllRejected(NoIdeas):
+    """Ocena odrzuciła wszystko, więc trzeba wymyślić od nowa."""
 
 
 def sketch(client, guidelines, topic, source, known_titles):
@@ -61,25 +74,47 @@ def sketch(client, guidelines, topic, source, known_titles):
     return found[:COUNT]
 
 
-def write(client, guidelines, checklist, sketches, found):
-    """Pełne pomysły. `found` to źródła dla kolejnych zarysów."""
+def write(client, guidelines, sketches, found, material=None):
+    """(pełne pomysły, model, który je napisał). `found` to źródła kolejnych zarysów, `material` to źródło dla wszystkich."""
     parts, numbered = [f"WYTYCZNE:\n{guidelines}"], {}
-    if checklist:
-        parts.append("CHECKLISTA:\n" + "\n".join(f"{n}. {point}" for n, point in enumerate(checklist, 1)))
+
+    def show(article, label="Źródło"):
+        numbered[len(numbered) + 1] = article
+        parts.append(f"{label} {len(numbered)} ({article.title}):\n{article.text}")
+        return len(numbered)
+
+    common = {show(material, "Materiał od twórcy, źródło")} if material else set()
+    allowed = {}
     for number, (idea, articles) in enumerate(zip(sketches, found), 1):
         parts.append(f"POMYSŁ {number}: {idea['title']}\nFormat: {idea['format']}\n{idea['situation']}")
-        for article in articles:
-            numbered[len(numbered) + 1] = article
-            parts.append(f"Źródło {len(numbered)} ({article.title}):\n{article.text}")
-    answer, _ = client.ask([gemini.text(p) for p in (*parts, WRITE)], temperature=0.7, timeout=TIMEOUT)
+        allowed[number] = common | {show(article) for article in articles}
+    answer, model = client.ask([gemini.text(p) for p in (*parts, WRITE)], temperature=0.7, timeout=TIMEOUT)
     ready = {}
-    for entry in gemini.as_list(answer):
-        idea = _idea(entry, numbered, checklist) if isinstance(entry, dict) else None
-        if idea and entry.get("nr") in range(1, len(sketches) + 1):
-            ready.setdefault(entry["nr"], idea)
+    for number, entry in _by_number(answer, len(sketches)).items():
+        if idea := _idea(entry, {n: numbered[n] for n in allowed[number]}):
+            ready[number] = idea
     if not ready:
         raise NoIdeas("Gemini nie rozpisało żadnego pomysłu do końca.")
-    return [ready[number] for number in sorted(ready)]
+    return [ready[number] for number in sorted(ready)], model
+
+
+def review(client, guidelines, checklist, written, writer):
+    """Ocena według checklisty. Robi ją inny model niż ten, który pisał, bo sam sobie zaliczał wszystko."""
+    parts = [f"WYTYCZNE:\n{guidelines}", "CHECKLISTA:\n" + ("\n".join(f"{n}. {point}" for n, point in enumerate(checklist, 1)) or "brak")]
+    parts += [f"KONCEPT {number}:\n{as_text(idea)}" for number, idea in enumerate(written, 1)]
+    answer, _ = client.ask([gemini.text(p) for p in (*parts, REVIEW)], temperature=0.2, timeout=TIMEOUT, skip_models={writer})
+    marks, kept = _by_number(answer, len(written)), []
+    for number, idea in enumerate(written, 1):
+        mark = marks.get(number, {})
+        if _clean(mark.get("reject")):
+            continue
+        points = {c.get("nr"): c for c in _dicts(mark.get("checklist"))}
+        kept.append({**idea, "to_check": [t for t in map(_clean, mark["to_check"] if isinstance(mark.get("to_check"), list) else []) if t],
+                     "checklist": [{"point": point, "ok": points[n]["ok"] if isinstance(points.get(n, {}).get("ok"), bool) else None,
+                                    "note": _clean(points.get(n, {}).get("note"), 160)} for n, point in enumerate(checklist, 1)]})
+    if not kept:
+        raise AllRejected("Żaden pomysł nie przeszedł kontroli.")
+    return kept
 
 
 def as_text(idea):
@@ -124,6 +159,15 @@ def _dicts(value):
     return [entry for entry in value if isinstance(entry, dict)] if isinstance(value, list) else []
 
 
+def _by_number(answer, count):
+    """{numer: wpis}. Wpisy bez numeru, ze złym numerem i powtórzone odpadają."""
+    found = {}
+    for entry in _dicts(gemini.as_list(answer)):
+        if isinstance(entry.get("nr"), int) and 1 <= entry["nr"] <= count:
+            found.setdefault(entry["nr"], entry)
+    return found
+
+
 def _searches(value):
     found = []
     for entry in value if isinstance(value, list) else []:
@@ -133,7 +177,7 @@ def _searches(value):
     return found[:SEARCHES]
 
 
-def _idea(entry, numbered, checklist):
+def _idea(entry, numbered):
     """Pomysł w stałym kształcie albo None, gdy brakuje w nim nazwy, pierwszej sekundy lub przebiegu."""
     first = entry.get("first_second") if isinstance(entry.get("first_second"), dict) else {}
     first = {key: _clean(first.get(key)) for key in ("frame", "sentence", "caption")}
@@ -143,14 +187,10 @@ def _idea(entry, numbered, checklist):
     title = _clean(entry.get("title"), 120)
     if not (title and first["frame"] and steps):
         return None
-    marks = {c.get("nr"): c for c in _dicts(entry.get("checklist"))}
     return {
         "title": title, "format": _clean(entry.get("format"), 120), "first_second": first, "steps": steps,
         "length_s": _number(entry.get("length_s")) or steps[-1]["to_s"], "context": _clean(entry.get("context"), 1500), "ending": _clean(entry.get("ending")),
-        "to_check": [t for t in map(_clean, entry["to_check"] if isinstance(entry.get("to_check"), list) else []) if t],
-        "facts": [_fact(f, numbered) for f in _dicts(entry.get("facts")) if _clean(f.get("text"))],
-        "checklist": [{"point": point, "ok": marks.get(n, {}).get("ok") if isinstance(marks.get(n, {}).get("ok"), bool) else None,
-                       "note": _clean(marks.get(n, {}).get("note"), 160)} for n, point in enumerate(checklist, 1)],
+        "facts": [_fact(f, numbered) for f in _dicts(entry.get("facts")) if _clean(f.get("text"))], "to_check": [], "checklist": [],
     }
 
 

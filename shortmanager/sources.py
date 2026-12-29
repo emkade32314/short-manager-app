@@ -123,6 +123,12 @@ def _ask_wikipedia(url, fetch):
     raise Unavailable("Wikipedia teraz nie odpowiada.")
 
 
+def _related(query, title):
+    """Czy tytuł artykułu ma z hasłem wspólne słowo. Początek słowa wystarcza, bo końcówki się odmieniają."""
+    stems = [{word[:5] for word in re.findall(r"\w+", text.casefold()) if len(word) > 3 or any(c.isdigit() for c in word)} for text in (query, title)]
+    return bool(stems[0] & stems[1]) or query.casefold() == title.casefold()
+
+
 def wikipedia(query, lang="pl", limit=1, fetch=_fetch):
     """Najlepiej pasujące artykuły, które mają treść. Pusta lista oznacza, że takich nie ma."""
     site = f"https://{lang if lang in ('pl', 'en') else 'pl'}.wikipedia.org/w/api.php?"
@@ -132,6 +138,8 @@ def wikipedia(query, lang="pl", limit=1, fetch=_fetch):
 
     articles = []
     for found in ask(list="search", srsearch=query, srlimit=limit + 2).get("search", []):
+        if not _related(query, found["title"]):
+            continue
         pages = ask(titles=found["title"], prop="extracts|info|pageprops", explaintext=1, inprop="url", redirects=1).get("pages") or [{}]
         text = pages[0].get("extract") or ""
         if len(text) >= MIN_TEXT and "disambiguation" not in pages[0].get("pageprops", {}):

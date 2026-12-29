@@ -89,7 +89,7 @@ class Thinker:
         self.store.update_idea_job(job["id"], status="working", message=message, retry_at=None)
 
     def _save(self, job, work):
-        self.store.update_idea_job(job["id"], work=work, attempts=0)
+        self.store.update_idea_job(job["id"], work=work)
 
     def _advance(self, job, work):
         rules = guidelines.read(self.places.guidelines)
@@ -105,11 +105,15 @@ class Thinker:
         elif len(work.get("found", [])) < len(work["sketches"]):
             self._say(job, "Szukam faktów w Wikipedii.")
             self._find(job, work)
-        else:
+        elif "written" not in work:
             self._say(job, "Rozpisuję pomysły i sprawdzam ciekawostki.")
-            material = [Source(**work["material"])] if work["material"] else []
-            found = [material + [Source(**article) for article in articles] for articles in work["found"]]
-            self.store.finish_idea_job(job["id"], ideas.write(client, rules, guidelines.checklist(rules), work["sketches"], found))
+            material = Source(**work["material"]) if work["material"] else None
+            found = [[Source(**article) for article in articles] for articles in work["found"]]
+            work["written"], work["writer"] = ideas.write(client, rules, work["sketches"], found, material)
+            self._save(job, work)
+        else:
+            self._say(job, "Oceniam pomysły według checklisty.")
+            self.store.finish_idea_job(job["id"], ideas.review(client, rules, guidelines.checklist(rules), work["written"], work["writer"]))
 
     def _find(self, job, work):
         """Artykuły do kolejnych pomysłów. Gdy Wikipedia długo milczy, pomysły powstają bez źródeł."""
@@ -144,7 +148,8 @@ class Thinker:
         elif isinstance(error, gemini.GeminiBusy):
             self._wait(job, max(60, error.retry_after), str(error))
         elif isinstance(error, gemini.GeminiError) and attempts < ATTEMPTS:
-            self._wait(job, 30 * 4 ** (attempts - 1), f"{error} Spróbuję jeszcze raz.", attempts=attempts)
+            fresh = {"work": None} if isinstance(error, ideas.AllRejected) else {}
+            self._wait(job, 30 * 4 ** (attempts - 1), f"{error} Spróbuję jeszcze raz.", attempts=attempts, **fresh)
         else:
             expected = isinstance(error, gemini.GeminiError)
             message = str(error) if expected else "Nieoczekiwany błąd. Szczegóły są w dzienniku."

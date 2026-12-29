@@ -44,6 +44,7 @@ function openPage(name) {
   }
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
   if (name === "settings") loadSettings();
+  if (name === "reels") refreshIdeas();
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => openPage(b.dataset.page)));
 
@@ -145,15 +146,16 @@ async function refresh() {
   }
 }
 
-async function act(button, path, body = {}) {
+async function act(button, path, body = {}, note = "add-note", update = refresh) {
   button.disabled = true;
   try {
     await api(path, body);
+    $(note).textContent = "";
   } catch (error) {
-    $("add-note").textContent = error.message;
+    $(note).textContent = error.message;
   }
   button.disabled = false;
-  await refresh();
+  await update();
 }
 
 function fitLinks() {
@@ -175,6 +177,121 @@ $("add").addEventListener("submit", async (event) => {
   }
   fitLinks();
   refresh();
+});
+
+/* --- Reels --- */
+
+const openIdeas = new Set(), wholeIdeas = new Map();
+let shownIdeas = "", openDone = false;
+
+const thinkingAct = (button, path) => act(button, path, {}, "think-note", refreshIdeas);
+
+function jobRow(job) {
+  const later = job.status === "waiting" && job.retry_at > Date.now() / 1000 + 30 ? ` Następna próba o ${hour(job.retry_at)}.` : "";
+  const stuck = ["error", "waiting"].includes(job.status);
+  return el("div", { className: "row reel" },
+    el("div", { className: "grow" }, el("b", {}, job.topic || "Pomysły bez tematu"),
+      el("span", { className: job.status === "error" ? "quiet bad" : "quiet" }, (job.message || "W kolejce") + later),
+      job.status === "working" ? el("progress", { "aria-label": job.message }) : null),
+    stuck ? el("button", { onclick: (e) => thinkingAct(e.target, `/api/idea-jobs/${job.id}/retry`) }, "Spróbuj ponownie") : null,
+    el("button", { className: "plain", onclick: (e) => thinkingAct(e.target, `/api/idea-jobs/${job.id}/cancel`) }, stuck ? "Usuń" : "Przerwij"));
+}
+
+const part = (title, ...content) => (content.some(Boolean) ? el("div", { className: "part" }, el("h3", {}, title), ...content) : null);
+const line = (label, text) => (text ? el("p", {}, el("span", { className: "quiet" }, `${label}: `), text) : null);
+const MARKS = { true: ["good", "tak"], false: ["bad", "nie"], null: ["", "oceń sam"] };
+
+function ideaBody(idea) {
+  const { body } = idea;
+  return el("div", { className: "idea-body" },
+    el("p", { className: "quiet" }, [body.format, `${body.length_s} s`].filter(Boolean).join(", ")),
+    part("Pierwsza sekunda", line("Kadr", body.first_second.frame), line("Zdanie", body.first_second.sentence), line("Napis", body.first_second.caption)),
+    part("Przebieg", ...body.steps.map((s) => el("div", { className: "step" }, el("span", { className: "quiet" }, `${clock(s.from_s)}–${clock(s.to_s)}`),
+      el("div", {}, s.see && el("div", {}, s.see), s.say && el("div", { className: "quiet" }, s.say))))),
+    part("Kontekst", body.context && el("p", {}, body.context)),
+    part("Ciekawostki", ...body.facts.map((f) => el("div", { className: "fact" }, el("div", {}, f.text),
+      f.source_url ? el("a", { href: f.source_url, target: "_blank", rel: "noopener noreferrer", title: f.quote }, f.source_title)
+        : el("span", { className: "tag wait" }, "do sprawdzenia")))),
+    part("Sprawdź przed nagraniem", ...body.to_check.map((t) => el("p", {}, t))),
+    part("Zakończenie", body.ending && el("p", {}, body.ending)),
+    part("Checklista z wytycznych", ...body.checklist.map((c) => el("div", { className: "check" }, el("span", { className: `tag ${MARKS[c.ok][0]}` }, MARKS[c.ok][1]),
+      el("div", {}, c.point, c.note && el("div", { className: "quiet" }, c.note))))),
+    el("div", { className: "buttons" },
+      el("button", { className: "main", onclick: (e) => copyIdea(e.target, idea.text) }, "Kopiuj cały pomysł"),
+      el("button", { onclick: (e) => thinkingAct(e.target, `/api/ideas/${idea.id}/${idea.done ? "undone" : "done"}`) }, idea.done ? "Jednak niezrobione" : "Zrobione"),
+      el("button", { className: "plain", onclick: () => confirmRemove("Usunąć ten pomysł?", "Nie da się go przywrócić.",
+        () => thinkingAct($("remove-yes"), `/api/ideas/${idea.id}/remove`)) }, "Usuń")));
+}
+
+async function copyIdea(button, text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Skopiowane";
+  } catch {
+    button.textContent = "Nie udało się skopiować";
+  }
+  setTimeout(() => (button.textContent = "Kopiuj cały pomysł"), 2000);
+}
+
+function ideaRow(idea) {
+  const box = el("details", { className: "idea", open: openIdeas.has(idea.id) }, el("summary", {}, idea.title));
+  const fill = async () => {
+    try {
+      if (!wholeIdeas.has(idea.id)) wholeIdeas.set(idea.id, await api(`/api/ideas/${idea.id}`));
+      box.querySelector(".idea-body")?.remove();
+      box.append(ideaBody({ ...wholeIdeas.get(idea.id), done: idea.done }));
+    } catch (error) {
+      $("think-note").textContent = error.message;
+    }
+  };
+  if (box.open) fill();
+  box.addEventListener("toggle", () => {
+    if (!box.open) return openIdeas.delete(idea.id);
+    if (!openIdeas.has(idea.id)) fill();
+    openIdeas.add(idea.id);
+  });
+  return box;
+}
+
+function showIdeas({ jobs, ideas, guidelines }) {
+  const fresh = JSON.stringify([jobs, ideas, guidelines]);
+  if (fresh === shownIdeas) return;
+  shownIdeas = fresh;
+  $("jobs").replaceChildren(...(guidelines ? [] : [el("p", { className: "note" }, "Dodaj plik z wytycznymi w Ustawieniach, żeby pomysły się ich trzymały.")]), ...jobs.map(jobRow));
+  const newest = [...ideas].reverse(), done = newest.filter((i) => i.done);
+  const list = newest.filter((i) => !i.done).map(ideaRow);
+  if (done.length) {
+    const box = el("details", { open: openDone }, el("summary", {}, `Zrobione: ${done.length}`), ...done.map(ideaRow));
+    box.addEventListener("toggle", (e) => { if (e.target === box) openDone = box.open; });
+    list.push(box);
+  }
+  const places = () => [...$("ideas").querySelectorAll("summary, button, a")];
+  const focused = places().indexOf(document.activeElement);
+  $("ideas").replaceChildren(...(list.length || jobs.length ? list : [el("p", { className: "empty" }, "Kliknij „Wymyśl pomysły”. Dostaniesz listę nazw, a cały pomysł otworzy się po kliknięciu.")]));
+  if (focused >= 0) places()[focused]?.focus();
+}
+
+async function refreshIdeas() {
+  try {
+    showIdeas(await api("/api/ideas"));
+  } catch (error) {
+    shownIdeas = "";
+    $("think-note").textContent = error.message;
+  }
+}
+
+$("think").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("think").querySelector("button");
+  button.disabled = true;
+  try {
+    await api("/api/ideas", { topic: $("topic").value });
+    $("topic").value = $("think-note").textContent = "";
+  } catch (error) {
+    $("think-note").textContent = error.message;
+  }
+  button.disabled = false;
+  refreshIdeas();
 });
 
 /* --- okienka --- */
@@ -200,12 +317,17 @@ function rename(reel) {
 
 function remove(film) {
   const waiting = film.shorts.filter((s) => s.status === "waiting_folder").length;
-  $("remove-text").textContent = "Pobrany film zniknie z dysku. Gotowe rolki zostaną w folderze." +
-    (waiting ? ` Rolki, które jeszcze czekają na folder (${waiting}), przepadną.` : "");
+  confirmRemove("Usunąć film z listy?", "Pobrany film zniknie z dysku. Gotowe rolki zostaną w folderze." +
+    (waiting ? ` Rolki, które jeszcze czekają na folder (${waiting}), przepadną.` : ""), () => act($("remove-yes"), `/api/films/${film.id}/remove`));
+}
+
+function confirmRemove(title, text, yes) {
+  $("remove-title").textContent = title;
+  $("remove-text").textContent = text;
   $("remove-yes").onclick = (event) => {
     event.preventDefault();
     $("remove").close();
-    act($("remove-yes"), `/api/films/${film.id}/remove`);
+    yes();
   };
   $("remove").showModal();
 }
@@ -217,13 +339,38 @@ function showSettings(settings) {
   $("keys").replaceChildren(...settings.gemini_keys.tails.map((tail) => el("div", { className: "row" },
     el("span", { className: "grow" }, `Klucz kończący się na ${tail}`),
     el("button", { className: "plain", onclick: () => save({ remove_gemini_key: tail }, "key-note") }, "Usuń klucz"))));
-  chooseModel(settings.model);
+  const { title, points, previous } = settings.guidelines;
+  $("guidelines").textContent = title ? `${title}, punkty checklisty: ${points}` : "Nie dodano. Potrzebny jest dokument Word (.docx).";
+  $("old-guidelines").hidden = !previous;
+  for (const id of MODELS) chooseModel(id, settings[id]);
 }
 
-function chooseModel(name) {
-  if (![...$("model").options].some((o) => o.value === name)) $("model").add(new Option(name, name));
-  $("model").value = name;
+const MODELS = ["model", "ideas_model"];
+
+function chooseModel(id, name) {
+  if (![...$(id).options].some((o) => o.value === name)) $(id).add(new Option(name, name));
+  $(id).value = name;
 }
+
+async function changeGuidelines(path, body) {
+  $("guidelines-note").textContent = "";
+  try {
+    showSettings(await api(path, body));
+    refreshIdeas();
+  } catch (error) {
+    $("guidelines-note").textContent = error.message;
+  }
+}
+$("new-guidelines").addEventListener("click", () => $("guidelines-file").click());
+$("old-guidelines").addEventListener("click", () => changeGuidelines("/api/guidelines/restore", {}));
+$("guidelines-file").addEventListener("change", () => {
+  const [file] = $("guidelines-file").files;
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => changeGuidelines("/api/guidelines", { file: reader.result.split(",")[1] || "" });
+  reader.readAsDataURL(file);
+  $("guidelines-file").value = "";
+});
 
 async function save(change, note) {
   $(note).textContent = "";
@@ -242,9 +389,11 @@ async function loadSettings() {
     showSettings(await api("/api/settings"));
     showJournal((await api("/api/journal")).entries);
     const { models } = await api("/api/models");
-    const chosen = $("model").value;
-    $("model").replaceChildren(new Option("Wybiera program", ""), ...models.map((m) => new Option(m, m)));
-    chooseModel(chosen);
+    for (const id of MODELS) {
+      const chosen = $(id).value;
+      $(id).replaceChildren(new Option("Wybiera program", ""), ...models.map((m) => new Option(m, m)));
+      chooseModel(id, chosen);
+    }
   } catch (error) {
     $("key-note").textContent = error.message;
   }
@@ -262,7 +411,7 @@ $("add-key").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (await save({ add_gemini_key: $("key").value }, "key-note")) $("key").value = "";
 });
-$("model").addEventListener("change", () => save({ model: $("model").value }, "key-note"));
+for (const id of MODELS) $(id).addEventListener("change", () => save({ [id]: $(id).value }, "key-note"));
 $("choose-folder").addEventListener("click", async (event) => {
   event.target.disabled = true;
   try {
@@ -276,4 +425,8 @@ $("choose-folder").addEventListener("click", async (event) => {
 
 openPage(["reels", "downloader", "settings"].find((p) => `#${p}` === location.hash) || "shorts");
 refresh();
-setInterval(() => document.hidden || refresh(), 1500);
+setInterval(() => {
+  if (document.hidden) return;
+  refresh();
+  if (!$("reels").hidden) refreshIdeas();
+}, 1500);

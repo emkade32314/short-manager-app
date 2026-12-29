@@ -26,9 +26,13 @@ class Brain:
         self._step("sketch", topic, source and source.title, tuple(known))
         return [{"title": "Utknąłem", "format": "", "situation": "", "search": [["Jaskinia", "pl"]]}, {"title": "Drugi", "format": "", "situation": "", "search": []}]
 
-    def write(self, client, rules, points, sketches, found):
-        self._step("write", tuple(points), tuple(len(f) for f in found))
-        return [{**IDEA, "title": s["title"]} for s in sketches]
+    def write(self, client, rules, sketches, found, material):
+        self._step("write", tuple(len(f) for f in found), material and material.title)
+        return [{**IDEA, "title": s["title"]} for s in sketches], "pisarz"
+
+    def review(self, client, rules, points, written, writer):
+        self._step("review", tuple(points), writer)
+        return written
 
     def wikipedia(self, query, lang):
         self._step("wikipedia", query, lang)
@@ -46,7 +50,7 @@ class World:
         self.settings.update({"gemini_keys": ["k"]})
         places.guidelines.write_bytes(b"plik")
         monkeypatch.setattr(guidelines, "read", lambda path: "# Checklista\n- Punkt?" if path.exists() else (_ for _ in ()).throw(guidelines.BadGuidelines("Nie ma pliku.")))
-        for name in ("sketch", "write"):
+        for name in ("sketch", "write", "review"):
             monkeypatch.setattr(ideas, name, getattr(self.brain, name))
         for name in ("wikipedia", "from_link"):
             monkeypatch.setattr(sources, name, getattr(self.brain, name))
@@ -77,7 +81,7 @@ def test_from_click_to_ideas(w):
     w.t.ask("jaskinie")
     w.run()
     assert w.titles() == ["Utknąłem", "Drugi"] and w.store.idea_jobs() == []
-    assert w.brain.calls == [("sketch", "jaskinie", None, ()), ("wikipedia", "Jaskinia", "pl"), ("write", ("Punkt?",), (1, 0))]
+    assert w.brain.calls == [("sketch", "jaskinie", None, ()), ("wikipedia", "Jaskinia", "pl"), ("write", (1, 0), None), ("review", ("Punkt?",), "pisarz")]
     assert w.store.idea(w.store.ideas()[0]["id"])["body"]["format"] == "Ciasno"
 
 
@@ -86,14 +90,14 @@ def test_known_names_go_to_the_next_question(w):
     w.run()
     w.t.ask("")
     w.run()
-    assert w.brain.calls[-3][:1] + w.brain.calls[-3][3:] == ("sketch", ("Utknąłem", "Drugi"))
+    assert w.brain.calls[-4][:1] + w.brain.calls[-4][3:] == ("sketch", ("Utknąłem", "Drugi"))
 
 
 def test_link_in_the_topic_becomes_material(w):
     w.t.ask("zrób coś z https://example.com/wyspa ale śmieszne")
     w.run()
     assert w.brain.calls[0] == ("link", "https://example.com/wyspa") and w.brain.calls[1][:3] == ("sketch", "zrób coś z ale śmieszne", "Artykuł")
-    assert w.brain.calls[-1] == ("write", ("Punkt?",), (2, 1))  # materiał z linku jest źródłem dla każdego pomysłu
+    assert w.brain.calls[-2] == ("write", (1, 0), "Artykuł")
 
 
 def test_quota_after_sketches_waits_and_does_not_ask_again(w):
@@ -116,7 +120,7 @@ def test_silent_wikipedia_waits_and_then_goes_on_without_sources(w):
         assert w.store.idea_jobs()[0]["status"] == "waiting"
         w.now += 1000
     w.run()
-    assert w.titles() == ["Utknąłem", "Drugi"] and w.brain.calls[-1] == ("write", ("Punkt?",), (0, 0))
+    assert w.titles() == ["Utknąłem", "Drugi"] and w.brain.calls[-2] == ("write", (0, 0), None)
     assert "Wikipedia" in w.store.journal()[0]["what"]
 
 
@@ -172,7 +176,34 @@ def test_interrupted_work_goes_on_after_a_restart(w, places):
     assert w.titles() == ["Utknąłem", "Drugi"]
 
 
-@pytest.mark.parametrize("moment", ["sketch", "wikipedia", "write"])
+def test_quota_before_the_review_keeps_the_written_ideas(w):
+    w.brain.fail["review"] = [gemini.GeminiBusy(600)]
+    w.t.ask("")
+    w.run()
+    w.now += 601
+    w.run()
+    assert w.titles() == ["Utknąłem", "Drugi"] and w.names().count("write") == 1
+
+
+def test_all_ideas_rejected_means_starting_over(w):
+    w.brain.fail["review"] = [ideas.AllRejected("Żaden pomysł nie przeszedł kontroli.")]
+    w.t.ask("")
+    w.run()
+    w.now += 10_000
+    w.run()
+    assert w.titles() == ["Utknąłem", "Drugi"] and w.names().count("sketch") == 2
+
+
+def test_starting_over_has_an_end(w):
+    w.brain.fail["review"] = [ideas.AllRejected("Żaden pomysł nie przeszedł kontroli.") for _ in range(20)]
+    w.t.ask("")
+    for _ in range(10):
+        w.run()
+        w.now += 10_000
+    assert w.store.idea_jobs()[0]["status"] == "error" and w.names().count("sketch") == thinker.ATTEMPTS
+
+
+@pytest.mark.parametrize("moment", ["sketch", "wikipedia", "write", "review"])
 def test_cancelled_work_leaves_nothing(w, moment):
     job = w.t.ask("")
     w.brain.during[moment] = lambda: w.t.cancel(job)
@@ -203,7 +234,7 @@ def test_removed_name_does_not_come_back(w):
     w.store.remove_idea(w.store.ideas()[0]["id"])
     w.t.ask("")
     w.run()
-    assert w.brain.calls[-3][3] == ("Utknąłem", "Drugi")
+    assert w.brain.calls[-4][3] == ("Utknąłem", "Drugi")
 
 
 def test_background_thread_starts_and_stops(w):

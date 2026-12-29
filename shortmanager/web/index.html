@@ -28,7 +28,15 @@
       <div id="films"></div>
     </section>
 
-    <section id="reels" hidden><p class="quiet">Pomysły na reelsy pojawią się tu w następnej części prac.</p></section>
+    <section id="reels" hidden>
+      <form class="bar" id="think">
+        <input id="topic" maxlength="2000" autocomplete="off" aria-label="Temat albo link do pomysłów" placeholder="Temat albo link, możesz też zostawić puste">
+        <button class="main">Wymyśl pomysły</button>
+      </form>
+      <p class="note" id="think-note" role="status"></p>
+      <div id="jobs" role="status"></div>
+      <div id="ideas"></div>
+    </section>
     <section id="downloader" hidden><p class="quiet">Pobieranie z YouTube, TikToka, Instagrama i Facebooka pojawi się tu w następnej części prac.</p></section>
 
     <section id="settings" hidden>
@@ -52,6 +60,16 @@
         <div class="grow"><b><label for="model">Model, który ogląda filmy</label></b><span class="quiet">Gdy jest zajęty, program bierze kolejny.</span></div>
         <select id="model"><option value="">Wybiera program</option></select>
       </div>
+      <div class="row">
+        <div class="grow"><b><label for="ideas_model">Model, który wymyśla pomysły</label></b><span class="quiet">Do zakładki Reels.</span></div>
+        <select id="ideas_model"><option value="">Wybiera program</option></select>
+      </div>
+      <div class="row">
+        <div class="grow"><b>Wytyczne do reelsów</b><span class="quiet" id="guidelines"></span><p class="note" id="guidelines-note" role="status"></p></div>
+        <button class="plain" id="old-guidelines">Przywróć poprzednie</button>
+        <button id="new-guidelines">Wybierz plik</button>
+        <input type="file" id="guidelines-file" accept=".docx" hidden>
+      </div>
       <div class="row top">
         <div class="grow"><b>Dziennik błędów</b><div id="journal"></div></div>
       </div>
@@ -72,9 +90,9 @@
 
 <dialog id="remove">
   <form method="dialog">
-    <b>Usunąć film z listy?</b>
+    <b id="remove-title"></b>
     <span class="quiet" id="remove-text"></span>
-    <div class="buttons"><button type="button" data-close>Anuluj</button><button class="danger" id="remove-yes">Usuń film</button></div>
+    <div class="buttons"><button type="button" data-close>Anuluj</button><button class="danger" id="remove-yes">Usuń</button></div>
   </form>
 </dialog>
 <script src="/app.js"></script>

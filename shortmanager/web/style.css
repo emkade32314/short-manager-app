@@ -69,6 +69,21 @@ details summary { cursor: pointer; padding: 12px 0; border-top: 1px solid var(--
 details .row { border-top: 0; padding: 0 0 12px 16px; }
 .empty { padding: 40px 0 24px; text-align: center; color: var(--quiet); }
 
+#jobs + #ideas:not(:empty) { margin-top: 18px; }
+.idea > summary { overflow-wrap: anywhere; }
+.idea-body { padding: 0 0 20px 16px; overflow-wrap: anywhere; }
+.idea-body p { margin: 0 0 4px; }
+.part { margin-top: 16px; }
+.part h3 { margin: 0 0 6px; font-size: 14px; font-weight: 500; }
+.step, .check { display: grid; grid-template-columns: 84px 1fr; gap: 12px; padding: 6px 0; align-items: start; }
+.step > .quiet { font-variant-numeric: tabular-nums; }
+.check .tag { justify-self: start; }
+.fact { padding: 6px 0; }
+.fact a { color: var(--accent); font-size: 13px; }
+.idea-body .buttons { margin-top: 18px; }
+#ideas details details summary { padding-left: 16px; }
+#ideas details details .idea-body { padding-left: 32px; }
+
 #keys .row { border: 0; padding: 6px 0; }
 #add-key { margin-top: 8px; }
 .entry { padding: 10px 0; border-top: 1px solid var(--line); }
@@ -90,5 +105,9 @@ dialog .buttons { justify-content: flex-end; margin-top: 6px; }
   .reel .grow, .film > header .grow { flex-basis: 100%; }
   button, input, select, textarea { min-height: 40px; }
   input, select, textarea { font-size: 16px; }  /* mniejsze litery powiększają stronę na iPhonie */
+}
+@media (max-width: 620px) {
+  .idea-body, #ideas details details .idea-body { padding-left: 0; }
+  .step { grid-template-columns: 1fr; gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
