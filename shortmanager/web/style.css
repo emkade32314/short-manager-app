@@ -69,7 +69,8 @@ details summary { cursor: pointer; padding: 12px 0; border-top: 1px solid var(--
 details .row { border-top: 0; padding: 0 0 12px 16px; }
 .empty { padding: 40px 0 24px; text-align: center; color: var(--quiet); }
 
-#jobs + #ideas:not(:empty) { margin-top: 18px; }
+#jobs:not(:empty), #jobs + #ideas:not(:empty) { margin-top: 18px; }
+#jobs .row:first-child { border-top: 0; padding-top: 0; }
 .idea > summary { overflow-wrap: anywhere; }
 .idea-body { padding: 0 0 20px 16px; overflow-wrap: anywhere; }
 .idea-body p { margin: 0 0 4px; }

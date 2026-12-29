@@ -90,7 +90,7 @@ def write(client, guidelines, sketches, found, material=None):
         allowed[number] = common | {show(article) for article in articles}
     answer, model = client.ask([gemini.text(p) for p in (*parts, WRITE)], temperature=0.7, timeout=TIMEOUT)
     ready = {}
-    for number, entry in _by_number(answer, len(sketches)).items():
+    for number, entry in _by_number(gemini.as_list(answer), len(sketches)).items():
         if idea := _idea(entry, {n: numbered[n] for n in allowed[number]}):
             ready[number] = idea
     if not ready:
@@ -103,12 +103,12 @@ def review(client, guidelines, checklist, written, writer):
     parts = [f"WYTYCZNE:\n{guidelines}", "CHECKLISTA:\n" + ("\n".join(f"{n}. {point}" for n, point in enumerate(checklist, 1)) or "brak")]
     parts += [f"KONCEPT {number}:\n{as_text(idea)}" for number, idea in enumerate(written, 1)]
     answer, _ = client.ask([gemini.text(p) for p in (*parts, REVIEW)], temperature=0.2, timeout=TIMEOUT, skip_models={writer})
-    marks, kept = _by_number(answer, len(written)), []
+    marks, kept = _by_number(gemini.as_list(answer), len(written)), []
     for number, idea in enumerate(written, 1):
         mark = marks.get(number, {})
         if _clean(mark.get("reject")):
             continue
-        points = {c.get("nr"): c for c in _dicts(mark.get("checklist"))}
+        points = _by_number(mark.get("checklist"), len(checklist))
         kept.append({**idea, "to_check": [t for t in map(_clean, mark["to_check"] if isinstance(mark.get("to_check"), list) else []) if t],
                      "checklist": [{"point": point, "ok": points[n]["ok"] if isinstance(points.get(n, {}).get("ok"), bool) else None,
                                     "note": _clean(points.get(n, {}).get("note"), 160)} for n, point in enumerate(checklist, 1)]})
@@ -159,11 +159,11 @@ def _dicts(value):
     return [entry for entry in value if isinstance(entry, dict)] if isinstance(value, list) else []
 
 
-def _by_number(answer, count):
+def _by_number(entries, count):
     """{numer: wpis}. Wpisy bez numeru, ze złym numerem i powtórzone odpadają."""
     found = {}
-    for entry in _dicts(gemini.as_list(answer)):
-        if isinstance(entry.get("nr"), int) and 1 <= entry["nr"] <= count:
+    for entry in _dicts(entries):
+        if type(entry.get("nr")) is int and 1 <= entry["nr"] <= count:
             found.setdefault(entry["nr"], entry)
     return found
 

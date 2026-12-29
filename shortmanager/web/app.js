@@ -191,8 +191,7 @@ function jobRow(job) {
   const stuck = ["error", "waiting"].includes(job.status);
   return el("div", { className: "row reel" },
     el("div", { className: "grow" }, el("b", {}, job.topic || "Pomysły bez tematu"),
-      el("span", { className: job.status === "error" ? "quiet bad" : "quiet" }, (job.message || "W kolejce") + later),
-      job.status === "working" ? el("progress", { "aria-label": job.message }) : null),
+      el("span", { className: job.status === "error" ? "quiet bad" : "quiet" }, (job.message || "W kolejce") + later)),
     stuck ? el("button", { onclick: (e) => thinkingAct(e.target, `/api/idea-jobs/${job.id}/retry`) }, "Spróbuj ponownie") : null,
     el("button", { className: "plain", onclick: (e) => thinkingAct(e.target, `/api/idea-jobs/${job.id}/cancel`) }, stuck ? "Usuń" : "Przerwij"));
 }

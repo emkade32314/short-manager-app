@@ -117,6 +117,12 @@ def test_nonsense_is_dropped_and_unmarked_ideas_stay():
     assert [i["title"] for i in found] == ["Pomysł 2", "Pomysł 3"] and [c["ok"] for c in found[1]["checklist"]] == [None] * 3
 
 
+@pytest.mark.parametrize("odd", [[1], {"a": 1}, None, "1", True])
+def test_odd_numbers_in_the_review_do_no_harm(odd):
+    (idea,), _ = review([{"nr": odd, "reject": "x"}, {"nr": 1, "checklist": [{"nr": odd, "ok": False}, MARKS[0]]}])
+    assert [c["ok"] for c in idea["checklist"]][1:] == [None, None]
+
+
 def test_when_everything_is_nonsense_there_are_no_ideas():
     with pytest.raises(ideas.AllRejected):
         review([{"nr": 1, "reject": "Tego miejsca nie ma."}])
