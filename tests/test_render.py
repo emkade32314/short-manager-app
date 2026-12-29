@@ -3,7 +3,9 @@ import subprocess
 
 import pytest
 
-from shortmanager import media, render
+from shortmanager import captions, cut, media, render
+from shortmanager.cut import Cut
+from shortmanager.layout import layout_for
 
 RED, BLUE = "red", "blue"
 
@@ -28,14 +30,18 @@ def title(tmp_path_factory):
 
 
 def natural(start=2.0, end=5.0):
-    return {"kind": "natural", "start_s": start, "end_s": end, "hook": None}
+    return cut.plan({"kind": "natural", "start_s": start, "end_s": end, "hook": None})
+
+
+def with_hook(start, end):
+    return cut.plan({"kind": "cold_open", "start_s": 2.0, "end_s": 4.0, "hook": {"start_s": start, "end_s": end}})
 
 
 @pytest.fixture(scope="module")
 def reel(film, title, tmp_path_factory):
     out = tmp_path_factory.mktemp("rolka") / "rolka.mp4"
     seen = []
-    render.compose(film, {"kind": "cold_open", "start_s": 2.0, "end_s": 4.0, "hook": {"start_s": 12.0, "end_s": 13.5}}, title, out, seen.append)
+    render.compose(film, with_hook(12.0, 13.5), title, out, seen.append)
     assert seen and seen == sorted(seen) and seen[-1] <= 1
     return out
 
@@ -72,6 +78,50 @@ def test_sound_does_not_drift(reel):
     assert max(samples[8000:9000]) > 500 and max(samples[16000:17000]) > 500
 
 
+def sound_of(reel):
+    raw = subprocess.run([media.FFMPEG, "-v", "error", "-i", str(reel), "-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True)
+    return array.array("h", raw.stdout)
+
+
+@pytest.fixture(scope="module")
+def edited(film, title, tmp_path_factory):
+    """Dwa kawałki, wyciszenie od 0,4 do 0,7 s i napis od 1,2 do 2 s."""
+    out = tmp_path_factory.mktemp("ze zmianami, \'2\'") / "rolka.mp4"
+    what = Cut(((2.0, 1.0), (12.0, 1.5)), mutes=((0.4, 0.7),), captions=((1.2, 2.0, "Zażółć {gęślą}, 100%"),))
+    render.compose(film, what, title, out)
+    render.check(out, film, what)
+    return out
+
+
+def test_muted_place_is_silent_and_the_rest_is_not(edited):
+    samples = sound_of(edited)
+    assert abs(len(samples) / 8000 - 2.5) <= 0.1
+    loud = [max(map(abs, samples[round(a * 8000):round(b * 8000)])) for a, b in ((0.1, 0.38), (0.42, 0.68), (0.72, 0.95), (1.1, 2.4))]
+    assert loud[1] < 30 and min(loud[0], loud[2], loud[3]) > 500
+
+
+def caption_area(reel, second):
+    top = layout_for(640, 360).captions_top
+    done = subprocess.run([media.FFMPEG, "-v", "error", "-ss", str(second), "-i", str(reel), "-frames:v", "1", "-vf", f"crop=1800:220:180:{top}",
+                           "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True)
+    return sum(value > 225 for value in done.stdout) / len(done.stdout)
+
+
+def test_caption_shows_only_in_its_time(edited):
+    assert caption_area(edited, 1.5) > 0.05
+    assert caption_area(edited, 0.8) == caption_area(edited, 2.2) == 0
+
+
+def test_captions_stay_above_the_buttons_of_tiktok():
+    assert layout_for(1920, 1080).captions_top == layout_for(1080, 1920).captions_top == layout_for(1080, 1080).captions_top == 2880
+
+
+def test_caption_file(tmp_path):
+    captions.write([(1.2, 62.345, "raz {dwa} \\N trzy\nN")], 2881, tmp_path / "n.ass")
+    lines = (tmp_path / "n.ass").read_text(encoding="utf-8").splitlines()
+    assert lines[-1] == "Dialogue: 0,0:00:01.20,0:01:02.35,Napis,,0,0,0,,raz \\{dwa\\} /N trzy N"
+
+
 def test_film_without_sound(film, title, tmp_path):
     silent = tmp_path / "niemy.mp4"
     media.run_ffmpeg(["-i", str(film), "-an", "-c", "copy", str(silent)])
@@ -98,12 +148,12 @@ def test_stopping_leaves_no_half_file(film, title, tmp_path):
 # --- kontrola gotowej rolki ---
 
 def test_good_reel_passes(film, reel):
-    render.check(reel, film, {"kind": "cold_open", "start_s": 2.0, "end_s": 4.0, "hook": {"start_s": 12.0, "end_s": 13.5}})
+    render.check(reel, film, with_hook(12.0, 13.5))
 
 
 def test_reel_that_opens_with_something_else_fails(film, reel):
     with pytest.raises(render.BadReel, match="początek"):
-        render.check(reel, film, {"kind": "cold_open", "start_s": 2.0, "end_s": 4.0, "hook": {"start_s": 5.0, "end_s": 6.5}})
+        render.check(reel, film, with_hook(5.0, 6.5))
 
 
 def test_reel_of_wrong_length_fails(film, reel):

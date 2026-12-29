@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 WIDTH, HEIGHT = 2160, 3840
+LOWEST_CAPTION = 2880
 
 
 @dataclass(frozen=True)
@@ -13,6 +14,11 @@ class Layout:
     def source_crop(self):
         """Wycinek oryginalnego filmu, który zobaczy widz (składnia filtra crop)."""
         return f"iw*{self.visible[0] / self.scaled[0]:.5f}:ih*{self.visible[1] / self.scaled[1]:.5f}"
+
+    @property
+    def captions_top(self):
+        """Napisy są tuż pod filmem, ale nie niżej niż przyciski i opis na TikToku."""
+        return min((HEIGHT + self.visible[1]) // 2 + 50, LOWEST_CAPTION)
 
     @property
     def reel_crop(self):
