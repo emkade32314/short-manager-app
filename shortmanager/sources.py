@@ -130,20 +130,21 @@ def _related(query, title):
 
 
 def wikipedia(query, lang="pl", limit=1, fetch=_fetch):
-    """Najlepiej pasujące artykuły, które mają treść. Pusta lista oznacza, że takich nie ma."""
+    """Najlepiej pasujące artykuły, które mają treść. Pusta lista oznacza, że takich nie ma.
+
+    Wynik wyszukiwania przychodzi od razu z treścią, po jednym: Wikipedia pozwala tylko na kilka pytań na minutę.
+    """
     site = f"https://{lang if lang in ('pl', 'en') else 'pl'}.wikipedia.org/w/api.php?"
-
-    def ask(**params):
-        return _ask_wikipedia(site + urlencode({"action": "query", "format": "json", "formatversion": 2, **params}), fetch)
-
     articles = []
-    for found in ask(list="search", srsearch=query, srlimit=limit + 2).get("search", []):
-        if not _related(query, found["title"]):
-            continue
-        pages = ask(titles=found["title"], prop="extracts|info|pageprops", explaintext=1, inprop="url", redirects=1).get("pages") or [{}]
-        text = pages[0].get("extract") or ""
-        if len(text) >= MIN_TEXT and "disambiguation" not in pages[0].get("pageprops", {}):
-            articles.append(Source(pages[0]["title"], pages[0]["fullurl"], text[:MAX_TEXT]))
+    for place in range(limit + 2):
+        ask = {"action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrsearch": query, "gsrlimit": 1, "gsroffset": place,
+               "prop": "extracts|info|pageprops", "explaintext": 1, "inprop": "url"}
+        page = next(iter(_ask_wikipedia(site + urlencode(ask), fetch).get("pages") or []), None)
+        if not page:
+            break
+        text = page.get("extract") or ""
+        if _related(query, page["title"]) and len(text) >= MIN_TEXT and "disambiguation" not in page.get("pageprops", {}):
+            articles.append(Source(page["title"], page["fullurl"], text[:MAX_TEXT]))
         if len(articles) == limit:
             break
     return articles

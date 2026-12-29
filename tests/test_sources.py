@@ -53,10 +53,9 @@ def wiki(pages, broken=False):
         if broken:
             raise OSError("brak sieci")
         ask = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
-        if "list" in ask:
-            answer = {"search": [{"title": t} for t in pages]}
-        else:
-            answer = {"pages": [{"title": ask["titles"], "fullurl": f"https://pl.wikipedia.org/wiki/{ask['titles']}", **pages[ask["titles"]]}]}
+        assert ask["generator"] == "search" and ask["gsrlimit"] == "1"
+        hit = list(pages)[int(ask["gsroffset"]):][:1]
+        answer = {"pages": [{"title": t, "fullurl": f"https://pl.wikipedia.org/wiki/{t}", **pages[t]} for t in hit]} if hit else {}
         return "application/json", json.dumps({"query": answer}).encode(), url
     fetch.asked = asked
     return fetch
@@ -67,9 +66,13 @@ def test_wikipedia_skips_pages_without_content():
                   "Kopalnia": {"extract": "Kopalnia działa od lat. " * 40}, "Kopalnia 2": {"extract": "Druga kopalnia. " * 40}, "Kopalnia 3": {"extract": "x" * 999}})
     found = sources.wikipedia("kopalnia & szyb", limit=2, fetch=fetch)
     assert [s.title for s in found] == ["Kopalnia", "Kopalnia 2"]
-    assert len(sources.wikipedia("kopalnia", fetch=fetch)) == 1
     assert found[0].url == "https://pl.wikipedia.org/wiki/Kopalnia" and found[0].text.startswith("Kopalnia działa")
     assert "kopalnia+%26+szyb" in fetch.asked[0] and fetch.asked[0].startswith("https://pl.wikipedia.org/")
+
+
+def test_good_first_article_costs_one_question():
+    fetch = wiki({f"Kopalnia {n}": {"extract": "Kopalnia działa od lat. " * 40} for n in range(5)})
+    assert [s.title for s in sources.wikipedia("kopalnia", fetch=fetch)] == ["Kopalnia 0"] and len(fetch.asked) == 1
 
 
 @pytest.mark.parametrize("query, title, fits", [
