@@ -4,22 +4,30 @@ Dla samego Maca słucha gniazdo na 127.0.0.1. Telefon i drugi komputer wchodzą 
 prośbę sprawdza po ciasteczku zapamiętanego urządzenia. To gniazdo decyduje, kto jest kim, a nie nagłówki.
 """
 import json
+import os
 import re
+import sys
 import traceback
+import urllib.parse
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import devices, gemini, guidelines, links, network, youtube
-from .app import GET, ONLY_ON_THE_MAC, POST, Refused, text_of
+from .app import FILES, GET, ONLY_ON_THE_MAC, POST, Refused, text_of
 
 WEB = Path(__file__).resolve().parent / "web"
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 PAIR_PAGES = {"/": ("pair.html", "text/html"), "/pair.js": ("pair.js", "text/javascript"), "/style.css": PAGES["/style.css"]}
 MAX_BODY = 200_000
 BIG_BODY = {"/api/guidelines": 12_000_000}  # dokument Word ze zdjęciami
+FILE_KINDS = {".mp4": "video/mp4", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
+PORTION = 256 * 1024
 COOKIE = "sm_device"
 REMEMBER = 400 * 24 * 3600  # dłużej przeglądarki nie pozwalają
+
+
+SENT = object()  # odpowiedź już poszła
 
 
 @dataclass
@@ -36,6 +44,19 @@ def as_json(value, **more):
 
 def _page(name, kind):
     return Reply((WEB / name).read_bytes(), kind)
+
+
+def span(asked, size):
+    """Zakres z nagłówka Range jako (początek, koniec). Cały plik, gdy zakresu nie ma albo jest dziwny, None, gdy leży poza plikiem."""
+    found = re.fullmatch(r"bytes=(\d*)-(\d*)", asked or "")
+    if not found or found[0] == "bytes=-":
+        return 0, size
+    first, last = (int(n) if n else None for n in found.groups())
+    if first is None:
+        return (max(0, size - last), size) if last and size else None
+    if last is not None and last < first:
+        return 0, size
+    return (first, min(size, size if last is None else last + 1)) if first < size else None
 
 
 def _remember(secret):
@@ -65,6 +86,9 @@ class Handler(BaseHTTPRequestHandler):
             return GET[self.path](self.app)
         if match := re.fullmatch(r"/api/ideas/(\d+)", self.path):
             return self.app.idea(match[1])
+        for pattern, find in FILES:
+            if match := re.fullmatch(pattern, self.path):
+                return self._send_file(find(self.app, *match.groups()))
         raise Refused(404, "Nie ma takiej strony.")
 
     def _post(self):
@@ -149,28 +173,61 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self.app.store.log("Ekran", "Program nie poradził sobie z kliknięciem.", todo="Spróbuj jeszcze raz.", details=traceback.format_exc())
             result, status = {"error": "Coś poszło nie tak. Szczegóły są w dzienniku."}, 500
+        if result is SENT:
+            return
         reply = result if isinstance(result, Reply) else as_json(result, status=status)
-        self.send_response(reply.status)
-        self.send_header("Content-Type", f"{reply.kind}; charset=utf-8")
-        self.send_header("Content-Length", str(len(reply.content)))
-        self.send_header("Cache-Control", "no-store")
+        self._head(reply.status, {"Content-Type": f"{reply.kind}; charset=utf-8", "Content-Length": len(reply.content), "Cache-Control": "no-store",
+                                  "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'", **reply.headers})
+        self.wfile.write(reply.content)
+
+    def _head(self, status, headers):
+        self.send_response(status)
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
-        for name, value in reply.headers.items():
-            self.send_header(name, value)
-        if reply.status >= 400:
+        for name, value in headers.items():
+            self.send_header(name, str(value))
+        if status >= 400:
             self.close_connection = True  # reszta nieprzeczytanej treści nie może udawać następnej prośby
             self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(reply.content)
+
+    def _send_file(self, file):
+        """Plik do zapisania na urządzeniu. Przerwane pobieranie rusza dalej, chyba że plik się w międzyczasie zmienił."""
+        with open(file, "rb") as source:
+            facts = os.fstat(source.fileno())
+            size, mark = facts.st_size, f'"{facts.st_size}-{facts.st_mtime_ns}"'
+            same = self.headers.get("If-Range") in (None, mark)
+            part = span(self.headers.get("Range") if same else None, size)
+            if part is None:
+                return as_json({"error": "Tego kawałka pliku nie ma."}, status=416, headers={"Content-Range": f"bytes */{size}"})
+            start, end = part
+            headers = {"Content-Type": FILE_KINDS.get(file.suffix.lower(), "application/octet-stream"), "Content-Length": end - start, "Accept-Ranges": "bytes",
+                       "ETag": mark, "Cache-Control": "private, no-cache", "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(file.name)}"}
+            whole = (start, end) == (0, size)
+            self._head(200 if whole else 206, headers if whole else {**headers, "Content-Range": f"bytes {start}-{end - 1}/{size}"})
+            source.seek(start)
+            try:
+                while start < end and (portion := source.read(min(PORTION, end - start))):
+                    self.wfile.write(portion)
+                    start += len(portion)
+            except (ConnectionError, TimeoutError):
+                pass  # ktoś przerwał pobieranie
+            if start < end:
+                self.close_connection = True  # obiecana długość nie wyszła, więc to połączenie jest już do niczego
+        return SENT
 
     def log_message(self, *args):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), (ConnectionError, TimeoutError)):  # zerwane połączenie to nic niezwykłego
+            super().handle_error(request, client_address)
+
+
 def make_server(app, port, *, remote=False, address=None):
     """Serwer dla tego Maca albo (`remote`) dla urządzeń z sieci. Oba mogą słuchać na tym samym porcie."""
     handler = type("AppHandler", (Handler,), {"app": app, "remote": remote})
-    server = ThreadingHTTPServer((address or ("0.0.0.0" if remote else "127.0.0.1"), port), handler)
-    server.daemon_threads = True
-    return server
+    return Server((address or ("0.0.0.0" if remote else "127.0.0.1"), port), handler)

@@ -92,7 +92,7 @@ class App:
         return {"id": found["id"], "title": found["title"], "done": bool(found["done"]), "body": found["body"], "text": ideas.as_text(found["body"])}
 
     def downloads(self):
-        return {"downloads": [{**{k: d[k] for k in DOWNLOAD_FIELDS}, "has_file": bool(d["files"])} for d in self.store.downloads()]}
+        return {"downloads": [{**{k: d[k] for k in DOWNLOAD_FIELDS}, "saved": len(d["files"] or [])} for d in self.store.downloads()]}
 
     def models(self):
         keys = self.settings.get("gemini_keys")
@@ -124,10 +124,17 @@ class App:
         return self._show((self.store.short(int(short_id)) or {}).get("file"))
 
     def _show(self, file):
-        if not file or not Path(file).exists():
-            raise Refused(404, "Tego pliku nie ma już w folderze.")
-        self._reveal(file)
+        self._reveal(str(_existing(file)))
         return {}
+
+    def reel_file(self, short_id):
+        return _existing((self.store.short(int(short_id)) or {}).get("file"))
+
+    def downloaded_file(self, download_id, number):
+        return _existing(next(iter(self._downloaded(download_id)[int(number):]), None))
+
+    def _downloaded(self, download_id):
+        return (self.store.download(int(download_id)) or {}).get("files") or []
 
     def look_at_link(self, body):
         return self.downloader.look(text_of(body, "text"))
@@ -140,7 +147,7 @@ class App:
 
     def download_action(self, download_id, action):
         if action == "reveal":
-            return self._show(next(iter((self.store.download(int(download_id)) or {}).get("files") or []), None))
+            return self._show(next(iter(self._downloaded(download_id)), None))
         getattr(self.downloader, action)(int(download_id))
         return {}
 
@@ -223,6 +230,12 @@ class App:
         return self.view_settings()
 
 
+def _existing(file):
+    if not file or not Path(file).exists():
+        raise Refused(404, "Tego pliku nie ma już w folderze.")
+    return Path(file)
+
+
 def text_of(body, name):
     if not isinstance(body.get(name), str):
         raise Refused(400, "Brakuje treści.")
@@ -248,5 +261,9 @@ POST = [
     (r"/api/guidelines/restore", lambda app, body: app.old_guidelines()),
     (r"/api/settings", lambda app, body: app.change_settings(body)),
     (r"/api/settings/choose-folder", lambda app, body: app.pick_folder(body)),
+]
+FILES = [
+    (r"/api/shorts/(\d+)/file", App.reel_file),
+    (r"/api/downloads/(\d+)/files/(\d+)", App.downloaded_file),
 ]
 ONLY_ON_THE_MAC = r"/api/settings/choose-folder|/api/(shorts|downloads)/\d+/reveal"

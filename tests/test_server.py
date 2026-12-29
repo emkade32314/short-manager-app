@@ -312,7 +312,7 @@ def test_download_from_order_to_file(w, tmp_path):
     status, answer = w.post("/api/downloads", {"url": REEL, "kind": "mp4", "lines": 1080})
     assert status == 200
     row = w.get("/api/downloads")[1]["downloads"][0]
-    assert (row["id"], row["platform"], row["kind"], row["lines"], row["status"], row["has_file"]) == (answer["id"], "TikTok", "mp4", 1080, "queued", False)
+    assert (row["id"], row["platform"], row["kind"], row["lines"], row["status"], row["saved"]) == (answer["id"], "TikTok", "mp4", 1080, "queued", 0)
     assert "files" not in row
     assert w.post(f"/api/downloads/{answer['id']}/reveal")[0] == 404
     file = tmp_path / "Film.mp4"

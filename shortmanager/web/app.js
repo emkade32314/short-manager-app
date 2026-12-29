@@ -374,9 +374,9 @@ function downloadRow(d) {
       d.message && el("div", { className: d.status === "error" ? "note bad" : "note" }, d.message + later),
       working ? el("progress", { max: 1, value: d.progress, "aria-label": label }) : null),
     el("span", { className: `tag ${kind}` }, label),
-    d.has_file ? el("button", { onclick: go("reveal") }, "Pokaż w folderze") : null,
+    d.saved ? el("button", { onclick: go("reveal") }, "Pokaż w folderze") : null,
     stuck ? el("button", { onclick: go("retry") }, "Spróbuj ponownie") : null,
-    el("button", { className: "plain", onclick: go("remove"), title: d.has_file ? "Plik zostanie w folderze" : "" }, working ? "Przerwij" : "Usuń z listy"));
+    el("button", { className: "plain", onclick: go("remove"), title: d.saved ? "Plik zostanie w folderze" : "" }, working ? "Przerwij" : "Usuń z listy"));
 }
 
 async function refreshDownloads() {

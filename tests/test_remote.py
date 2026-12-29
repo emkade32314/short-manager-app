@@ -3,6 +3,7 @@ import http.client
 import json
 import socket
 import threading
+import time
 
 import pytest
 
@@ -245,3 +246,94 @@ def test_addresses_to_type_on_the_phone():
 
 def test_addresses_without_network():
     assert network.addresses(8770, {"ifconfig": "lo0: flags\n\tinet 127.0.0.1\n", "scutil": "Mac"}.get) == []
+
+
+# --- pobieranie plików na telefon ---
+
+FILM_BYTES = bytes(range(256)) * 5000  # więcej niż jedna porcja wysyłania
+
+
+@pytest.fixture
+def reel(w, phone, tmp_path):
+    folder = tmp_path / "tajny folder"
+    folder.mkdir()
+    file = folder / "ZAŻÓŁĆ GĘŚLĄ, „JAŹŃ”.mp4"
+    file.write_bytes(FILM_BYTES)
+    phone.pair(w)
+    return f"/api/shorts/{w.film_with_reel(file=str(file))}/file", file
+
+
+def test_reel_comes_whole_with_its_name(phone, reel):
+    answer = phone.get(reel[0])
+    assert (answer.status, answer.getheader("Content-Type"), answer.content == FILM_BYTES) == (200, "video/mp4", True)
+    from urllib.parse import unquote
+    name = answer.getheader("Content-Disposition")
+    assert name.startswith("attachment") and unquote(name.split("filename*=UTF-8''")[1]) == reel[1].name
+    assert answer.getheader("Accept-Ranges") == "bytes"
+    assert "tajny" not in str(answer.getheaders())
+
+
+@pytest.mark.parametrize("asked, start, end", [("bytes=0-99", 0, 100), ("bytes=1000-", 1000, None), ("bytes=-500", -500, None), ("bytes=1279990-9999999", 1279990, None)])
+def test_interrupted_download_goes_on(phone, reel, asked, start, end):
+    answer = phone.get(reel[0], headers={"Range": asked})
+    part = FILM_BYTES[start:end]
+    first = start % len(FILM_BYTES)
+    assert (answer.status, answer.content == part) == (206, True)
+    assert answer.getheader("Content-Range") == f"bytes {first}-{first + len(part) - 1}/{len(FILM_BYTES)}"
+
+
+@pytest.mark.parametrize("asked", ["bytes=9999999-", "bytes=-0"])
+def test_nothing_after_the_end(phone, reel, asked):
+    answer = phone.get(reel[0], headers={"Range": asked})
+    assert answer.status == 416 and answer.getheader("Content-Range") == f"bytes */{len(FILM_BYTES)}"
+
+
+@pytest.mark.parametrize("asked", ["bytes=5-1", "bytes=a-b", "linie=0-5", "bytes=0-1,5-6", "bytes=-"])
+def test_strange_range_gives_the_whole_file(phone, reel, asked):
+    answer = phone.get(reel[0], headers={"Range": asked})
+    assert answer.status == 200 and len(answer.content) == len(FILM_BYTES)
+
+
+def test_changed_file_is_not_glued_to_the_old_half(phone, reel):
+    mark = phone.get(reel[0]).getheader("ETag")
+    assert phone.get(reel[0], headers={"Range": "bytes=10-", "If-Range": mark}).status == 206
+    reel[1].write_bytes(FILM_BYTES[:-7])
+    answer = phone.get(reel[0], headers={"Range": "bytes=10-", "If-Range": mark})
+    assert answer.status == 200 and len(answer.content) == len(FILM_BYTES) - 7
+
+
+def test_file_that_is_gone(w, phone, reel):
+    reel[1].unlink()
+    answer = phone.get(reel[0])
+    assert answer.status == 404 and "nie ma już w folderze" in error(answer)
+    assert phone.get("/api/shorts/999/file").status == 404 and phone.get("/api/shorts/../file").status == 404
+
+
+def test_stranger_gets_no_files(w, phone, reel):
+    phone.cookie = None
+    assert phone.get(reel[0]).status == 401
+
+
+def test_each_file_of_a_download(w, phone, tmp_path):
+    phone.pair(w)
+    files = [tmp_path / "Post 1.mp4", tmp_path / "Post 2.mp3"]
+    for number, file in enumerate(files):
+        file.write_bytes(b"plik%d" % number)
+    download = w.store.add_download("https://www.tiktok.com/@a/video/1", "TikTok", "Post", "mp4", 1080)
+    assert phone.get(f"/api/downloads/{download}/files/0").status == 404
+    w.store.update_download(download, status="done", files=[str(f) for f in files])
+    assert json.loads(phone.get("/api/downloads").content)["downloads"][0]["saved"] == 2
+    answers = [phone.get(f"/api/downloads/{download}/files/{n}") for n in (0, 1, 2)]
+    assert [a.status for a in answers] == [200, 200, 404] and [a.content for a in answers[:2]] == [b"plik0", b"plik1"]
+    assert answers[1].getheader("Content-Type") == "audio/mpeg"
+
+
+def test_phone_that_hangs_up_is_not_an_error(w, phone, reel, capfd):
+    line = socket.create_connection(("127.0.0.1", phone.port))
+    line.sendall(f"GET {reel[0]} HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: {phone.cookie}\r\n\r\n".encode())
+    line.recv(100)
+    line.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\1\0\0\0\0\0\0\0")
+    line.close()
+    assert phone.get("/api/state").status == 200
+    time.sleep(0.3)
+    assert "Traceback" not in capfd.readouterr().err and w.store.journal() == []
