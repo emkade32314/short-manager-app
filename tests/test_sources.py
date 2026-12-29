@@ -1,4 +1,5 @@
 import json
+import urllib.error
 import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
@@ -39,6 +40,11 @@ def test_numbers_in_the_fact_come_from_the_quote(fact, quote, same):
     assert sources.same_numbers(fact, quote) is same
 
 
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr(sources, "_sleep", lambda seconds: None)
+
+
 def wiki(pages, broken=False):
     asked = []
 
@@ -73,8 +79,35 @@ def test_wikipedia_limits_text_and_language():
     assert fetch.asked[-1].startswith("https://pl.wikipedia.org/")
 
 
-def test_no_wikipedia_is_not_an_error():
-    assert sources.wikipedia("cokolwiek", fetch=wiki({}, broken=True)) == []
+def http_error(code, retry_after=None):
+    return urllib.error.HTTPError("https://pl.wikipedia.org", code, "", {"Retry-After": retry_after} if retry_after else {}, None)
+
+
+@pytest.mark.parametrize("trouble, wait", [(http_error(429, "7"), 7), (http_error(503), 5), (b'{"error": {"code": "cirrussearch-too-busy-error"}}', 5)],
+                         ids=["429", "503", "zajęta wyszukiwarka"])
+def test_busy_wikipedia_gets_the_time_it_asks_for(monkeypatch, trouble, wait):
+    slept, good = [], wiki({"Kopalnia": {"extract": "Kopalnia działa od lat. " * 40}})
+    monkeypatch.setattr(sources, "_sleep", slept.append)
+    troubles = [trouble]
+
+    def fetch(url):
+        if troubles:
+            now = troubles.pop()
+            if isinstance(now, Exception):
+                raise now
+            return "application/json", now, url
+        return good(url)
+    assert [s.title for s in sources.wikipedia("kopalnia", fetch=fetch)] == ["Kopalnia"]
+    assert wait in slept
+
+
+def test_silent_wikipedia_is_not_an_empty_answer(monkeypatch):
+    monkeypatch.setattr(sources, "_sleep", lambda s: None)
+    fetch = wiki({}, broken=True)
+    with pytest.raises(sources.Unavailable):
+        sources.wikipedia("cokolwiek", fetch=fetch)
+    assert len(fetch.asked) == sources.TRIES
+    assert sources.wikipedia("cokolwiek", fetch=wiki({})) == []
 
 
 @pytest.mark.parametrize("url", ["ftp://example.com/x", "file:///etc/passwd", "nie link", "http://localhost/x", "http://127.0.0.1:8770/api/settings",

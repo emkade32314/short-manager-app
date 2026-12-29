@@ -3,9 +3,11 @@ import ipaddress
 import json
 import re
 import socket
+import threading
+import time
 import unicodedata
+import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit
@@ -18,10 +20,18 @@ MAX_PAGE = 3_000_000
 MAX_TEXT = 12_000   # tyle znaków jednego źródła dostaje Gemini
 MIN_TEXT = 300      # krótsza strona to zwykle menu albo prośba o zalogowanie
 MIN_QUOTE = 15
+TRIES = 4
+GAP = 0.3           # przerwa przed każdym pytaniem do Wikipedii
+_one_at_a_time = threading.Lock()
+_sleep = time.sleep
 
 
 class BadLink(Exception):
     """Z tego linku nic nie weźmiemy. Treść jest dla człowieka."""
+
+
+class Unavailable(Exception):
+    """Wikipedia mimo kilku prób nie odpowiada."""
 
 
 @dataclass(frozen=True)
@@ -89,26 +99,46 @@ def _fetch(url):
         return answer.headers.get("Content-Type", ""), answer.read(MAX_PAGE), answer.url
 
 
+def _retry_after(headers):
+    value = str((headers or {}).get("Retry-After") or "")
+    return min(int(value), 60) if value.isdigit() else 5
+
+
+def _ask_wikipedia(url, fetch):
+    """Odpowiedź API. Pytania idą pojedynczo i czekają tyle, ile Wikipedia każe."""
+    for last in (*[False] * (TRIES - 1), True):
+        try:
+            with _one_at_a_time:
+                _sleep(GAP)
+                answer = json.loads(fetch(url)[1])
+            if "error" not in answer:
+                return answer.get("query", {})
+            wait = 5  # np. „wyszukiwarka zajęta”, przysyłana jako zwykła, poprawna odpowiedź
+        except urllib.error.HTTPError as error:
+            wait = _retry_after(error.headers)
+        except (OSError, ValueError, BadLink):
+            wait = 2
+        if not last:
+            _sleep(wait)
+    raise Unavailable("Wikipedia teraz nie odpowiada.")
+
+
 def wikipedia(query, lang="pl", limit=2, fetch=_fetch):
-    """Artykuły pasujące do hasła. Pusta lista, gdy nic nie ma albo Wikipedia nie odpowiada."""
+    """Najlepiej pasujące artykuły, które mają treść. Pusta lista oznacza, że takich nie ma."""
     site = f"https://{lang if lang in ('pl', 'en') else 'pl'}.wikipedia.org/w/api.php?"
 
     def ask(**params):
-        return json.loads(fetch(site + urlencode({"action": "query", "format": "json", "formatversion": 2, **params}))[1]).get("query", {})
+        return _ask_wikipedia(site + urlencode({"action": "query", "format": "json", "formatversion": 2, **params}), fetch)
 
-    def article(title):
-        page = ask(titles=title, prop="extracts|info|pageprops", explaintext=1, inprop="url", redirects=1)["pages"][0]
-        text = page.get("extract", "")
-        if len(text) >= MIN_TEXT and "disambiguation" not in page.get("pageprops", {}):
-            return Source(page["title"], page["fullurl"], text[:MAX_TEXT])
-        return None
-
-    try:
-        titles = [found["title"] for found in ask(list="search", srsearch=query, srlimit=limit + 3).get("search", [])]
-        with ThreadPoolExecutor(3) as pool:
-            return [found for found in pool.map(article, titles) if found][:limit]
-    except (OSError, ValueError, KeyError, IndexError, BadLink):
-        return []
+    articles = []
+    for found in ask(list="search", srsearch=query, srlimit=limit + 2).get("search", []):
+        pages = ask(titles=found["title"], prop="extracts|info|pageprops", explaintext=1, inprop="url", redirects=1).get("pages") or [{}]
+        text = pages[0].get("extract") or ""
+        if len(text) >= MIN_TEXT and "disambiguation" not in pages[0].get("pageprops", {}):
+            articles.append(Source(pages[0]["title"], pages[0]["fullurl"], text[:MAX_TEXT]))
+        if len(articles) == limit:
+            break
+    return articles
 
 
 def _video(url):
