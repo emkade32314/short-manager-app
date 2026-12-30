@@ -194,6 +194,13 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         icon.menu = menu
     }
 
+    /// To samo zdanie na ikonie w Docku, bo na Macu z pełnym paskiem menu ikona programu chowa się pod kamerą.
+    func applicationDockMenu(_ app: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(withTitle: doing.title, action: nil, keyEquivalent: "")
+        return menu
+    }
+
     func makeMenu() {
         let bar = NSMenu()
         func add(_ title: String, _ items: [(String, Selector, String)]) {
