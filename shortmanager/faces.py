@@ -19,6 +19,7 @@ FRAME_WIDTH = 960                      # tyle wystarcza, żeby małe twarze był
 MIN_LEN = 25                           # rolka po przesunięciu początku nie może być krótsza
 HOOK_MIN, HOOK_MAX = 2.5, 4.5
 BATCH = 90                             # klatek w jednym zapytaniu, bo darmowy klucz ma mało zapytań dziennie
+COMPANY = 30                           # tyle innych twarzy z filmu jest w każdym zapytaniu, patrz _is_patec
 HOOK_POINTS = (0.5, 1, 2)              # w tych sekundach wstawki też musi być widać Pateca
 LOOK_EVERY = 3.0                       # co ile sekund szukać w całym filmie ujęć na wstawki
 HOOK_ROUNDS = 3                        # ile kandydatek sprawdzić dla jednej rolki, zanim się poddamy
@@ -34,6 +35,16 @@ Zwróć tablicę JSON, jeden wpis na każde ujęcie:
 [{"nr": 1, "rysy": "co się zgadza albo nie, do 8 słów", "patec": true, "score": 9, "zaslonieta": false}]
 "score": 1-10, na ile jesteś pewny swojej odpowiedzi.
 "zaslonieta": true, gdy twarz jest rozmazana, odwrócona, w cieniu albo zakryta napisem, grafiką lub rzeczą, albo gdy na kadrze jest doklejony przycisk, reklama lub wielki napis. Zwykłe napisy z dialogiem na dole nie przeszkadzają."""
+
+# Drugi model dzieli ujęcia na grupy, zamiast opisywać każde. Przy opisach gemini-3.1-flash-lite potrafił przepisać
+# to samo „to nie on” do wszystkich ujęć i film kończył się bez jednej rolki. Podział wymaga porównania ujęć ze sobą.
+CONFIRM = """Na początku są zdjęcia wzorcowe jednej osoby: Kuby Pateca. Potem ponumerowane ujęcia z filmu: po lewej zbliżenie jednej twarzy, po prawej cały kadr, z którego pochodzi.
+
+Podziel ujęcia na grupy według tego, czyja twarz jest na zbliżeniu po lewej. Porównuj ją ze zdjęciami wzorcowymi: kształt żuchwy, brwi, nos, usta, linię włosów, wiek. Ubranie, czapka, kask, okulary i miejsce niczego nie dowodzą.
+W filmie są też jego koledzy, podobni wiekiem i strojem. Do grupy "patec" daj tylko te ujęcia, na których na pewno jest Kuba Patec.
+
+Zwróć JSON, każdy numer dokładnie w jednej grupie:
+{"patec": [numery], "ktos_inny": [numery], "nie_wiadomo": [numery]}"""
 
 
 class NoPhotos(Exception):
@@ -97,13 +108,20 @@ class Openings:
             raise NoPhotos("Baza zdjęć Pateca jest pusta. Dodaj zdjęcia w Ustawieniach.")
         self.client, self.video, self.duration, self.tmp, self.visible = client, video, duration, Path(tmp), visible
         self.closeup, self.detect, self.grab, self.quiet = closeup, detect, grab, quiet
+        self.everywhere = self.company = {}
         self.refs = [gemini.text("Zdjęcia wzorcowe: Kuba Patec.")] + [gemini.image(p) for p in known[:MAX_PHOTOS]]
 
     def find_all(self, shorts, progress=lambda done: None):
         """Początek dla każdej rolki albo None, gdy nie ma pewnego ujęcia Pateca."""
+        if not shorts:
+            return []
         spans = [self._trim(short) for short in shorts]
-        found = self._from_moments(shorts, spans)
+        self.everywhere = self._big_faces(_steps(5, self.duration - 10, LOOK_EVERY))
+        seconds = sorted(self.everywhere)
+        self.company = {t: self.everywhere[t] for t in seconds[::max(1, math.ceil(len(seconds) / COMPANY))]}
         progress(0.4)
+        found = self._from_moments(shorts, spans)
+        progress(0.5)
         missing = [i for i, opening in enumerate(found) if not opening]
         if missing:
             hooks = self._hooks([spans[i] for i in missing], progress)
@@ -128,26 +146,47 @@ class Openings:
         return _with_big_face(self.grab(self.video, sorted(times), self.tmp, width=FRAME_WIDTH, crop=self.visible), self.detect)
 
     def _is_patec(self, big):
-        """Sekundy, w których na pierwszym planie na pewno jest Patec: tak twierdzą dwa różne modele."""
+        """Sekundy, w których na pierwszym planie na pewno jest Patec: tak twierdzą dwa różne modele.
+
+        Oba dostają te same ujęcia w towarzystwie innych twarzy z filmu. Z kilku ujęć jednej osoby modele nie umieją
+        powiedzieć, kto to jest: raz widzą Pateca wszędzie, raz nigdzie.
+        """
+        if not big:
+            return set()
+        shown = {**self.company, **big}
+
         def picture(second):
-            face, frame = big[second]
+            face, frame = shown[second]
             return second, gemini.image(self.closeup(frame, face, frame.with_name(f"zblizenie_{frame.name}")))
 
         with ThreadPoolExecutor(4) as pool:
-            pictures = dict(pool.map(picture, sorted(big)))
+            pictures = dict(pool.map(picture, sorted(shown)))
         sure = set()
-        seconds = sorted(pictures)
-        for first in range(0, len(seconds), BATCH):
-            likely, model = self._ask(seconds[first:first + BATCH], pictures)
-            sure |= self._ask(likely, pictures, skip_models={model})[0] if likely else set()
+        seconds = sorted(big)
+        for first in range(0, len(seconds), BATCH - COMPANY):
+            group = set(seconds[first:first + BATCH - COMPANY])
+            asked = sorted(group | set(self.company))
+            likely, model = self._ask(asked, pictures)
+            if likely & group:
+                sure |= likely & group & self._confirm(asked, pictures, model)
         return sure
 
-    def _ask(self, seconds, pictures, skip_models=()):
-        seconds = sorted(seconds)
+    def _show(self, seconds, pictures, question, **options):
         parts = [*self.refs, gemini.text("Ujęcia z filmu:")]
         for number, second in enumerate(seconds, 1):
             parts += [gemini.text(f"Ujęcie {number}:"), pictures[second]]
-        answer, model = self.client.ask([*parts, gemini.text(PROMPT)], resolution="MEDIUM", temperature=0.0, timeout=45, skip_models=skip_models)
+        return self.client.ask([*parts, gemini.text(question)], resolution="MEDIUM", temperature=0.0, timeout=45, **options)
+
+    def _confirm(self, seconds, pictures, first_model):
+        """Sekundy, które inny model wkłada do grupy „patec” i do żadnej innej."""
+        answer, _ = self._show(seconds, pictures, CONFIRM, skip_models={first_model})
+        groups = {name: {n for n in numbers if isinstance(n, int)} for name, numbers in answer.items() if isinstance(numbers, list)} if isinstance(answer, dict) else {}
+        others = set().union(*(numbers for name, numbers in groups.items() if name != "patec"))
+        return {second for number, second in enumerate(seconds, 1) if number in groups.get("patec", set()) - others}
+
+    def _ask(self, seconds, pictures):
+        """(sekundy z Patecem na wierzchu i bez niczego na twarzy, model, który tak odpowiedział)."""
+        answer, model = self._show(seconds, pictures, PROMPT)
         yes = set()
         for entry in gemini.as_list(answer):
             try:
@@ -187,12 +226,14 @@ class Openings:
         for start, end in spans:
             faces = self._big_faces(_steps(math.ceil(start + 8), end - HOOK_MIN, 1.0))
             scenes.append(_largest(faces, count=3, apart=3))
-        everywhere = self._big_faces(_steps(5, self.duration - 10, LOOK_EVERY))
-        pool = _largest(everywhere, count=max(30, BATCH - 3 * len(spans)), apart=10)
+        pool = _largest(self.everywhere, count=max(30, BATCH - 3 * len(spans)), apart=10)
         progress(0.6)
         sure = self._is_patec({**pool, **{t: face for scene in scenes for t, face in scene.items()}})
         progress(0.8)
-        choices = [[t for t in (*scene, *pool) if t in sure] for scene in scenes]
+        points = {t: {round(t + p, 3) for p in HOOK_POINTS} for t in sure}
+        big = self._big_faces(set().union(*points.values()))
+        lasting = {t for t, group in points.items() if big.keys() >= group}  # reszta to mignięcia
+        choices = [[t for t in (*scene, *pool) if t in lasting] for scene in scenes]
 
         hooks, used, failed = [None] * len(spans), [], set()
         for _ in range(HOOK_ROUNDS):
@@ -206,12 +247,9 @@ class Openings:
                         picks[i] = second
             if not picks:
                 break
-            points = {t: {round(t + p, 3) for p in HOOK_POINTS} for t in picks.values()}
-            big = self._big_faces(set().union(*points.values()))
-            whole = {t for t, group in points.items() if big.keys() >= group}
-            sure = self._is_patec({p: big[p] for t in whole for p in points[t]})
+            sure = self._is_patec({p: big[p] for t in picks.values() for p in points[t]})
             for i, second in picks.items():
-                if second in whole and points[second] <= sure:
+                if points[second] <= sure:
                     hooks[i] = {"start_s": second, "end_s": self.quiet(self.video, second + HOOK_MIN, second + HOOK_MAX)}
                     used.append(second)
                 else:

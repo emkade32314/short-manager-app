@@ -11,9 +11,9 @@ DURATION = 1000.0
 class World:
     """Udawany film: w których sekundach widać dużą twarz i w których jest to Patec."""
 
-    def __init__(self, tmp_path, patec, others=(), forgets=(), fools_first=(), covered=()):
+    def __init__(self, tmp_path, patec, others=(), forgets=(), fools_first=(), covered=(), needs_company=False, torn=()):
         self.patec, self.others, self.forgets, self.tmp = patec, others, forgets, tmp_path
-        self.fools_first, self.covered = fools_first, covered
+        self.fools_first, self.covered, self.needs_company, self.torn = fools_first, covered, needs_company, torn
         self.asked, self.requests = [], 0
         self.refs = tmp_path / "twarze"
         self.refs.mkdir()
@@ -43,16 +43,22 @@ class World:
 
     def ask(self, parts, skip_models=(), **options):
         self.requests += 1
+        groups = "ktos_inny" in parts[-1]["text"]
         model = next(m for m in ("m1", "m2") if m not in skip_models)
-        answer = []
+        answer, stranger_seen = [], False
         for label, picture in zip(parts, parts[1:]):
             number = re.fullmatch(r"Ujęcie (\d+):", label.get("text", ""))
             if number:
                 t = float(base64.b64decode(picture["inlineData"]["data"]))
                 self.asked.append(t)
+                stranger_seen |= not self.inside(t, self.patec)
                 if not self.inside(t, self.forgets):
                     yes = self.inside(t, self.patec) or (model == "m1" and self.inside(t, self.fools_first))
                     answer.append({"nr": int(number[1]), "patec": yes, "score": 9 if yes else 2, "zaslonieta": self.inside(t, self.covered)})
+        if model == "m2" and (not groups or self.needs_company and not stranger_seen):
+            answer = [{**entry, "patec": False} for entry in answer]
+        if groups:
+            answer = {"patec": [e["nr"] for e in answer if e["patec"]], "ktos_inny": [e["nr"] for e in answer if not e["patec"]] + list(self.torn)}
         return answer, model
 
     def openings(self):
@@ -106,6 +112,13 @@ def test_hooks_do_not_repeat_and_run_out_honestly(tmp_path):
     assert all(abs(a - b) >= 2.5 for i, a in enumerate(hooks) for b in hooks[i + 1:])
 
 
+def test_flashes_do_not_use_up_the_tries(tmp_path):
+    """W szybko ciętym filmie twarz często znika po chwili. To widać bez pytania Gemini, więc szuka się dalej."""
+    w = World(tmp_path, patec=[*((t, t + 0.4) for t in range(200, 500, 12)), (701, 706)])
+    found, = w.find(short())
+    assert found and found["hook"]["start_s"] >= 701 and w.requests <= 4
+
+
 def test_part_two_never_moves_its_start(tmp_path):
     found, = World(tmp_path, patec=[(141, 143), (155, 160)]).find(short(140, 180, latest=145, part="PART 2"))
     assert found["kind"] == "cold_open" and found["start_s"] == 140
@@ -153,6 +166,17 @@ def test_no_shorts_no_questions(tmp_path):
 
 def test_one_convinced_model_is_not_enough(tmp_path):
     assert World(tmp_path, patec=[], others=[(0, 1000)], fools_first=[(0, 1000)]).find(short()) == [None]
+
+
+@pytest.mark.parametrize("patec", [[(95, 200)], [(500, 520)]], ids=["naturalny", "wstawka"])
+def test_every_question_shows_other_people_too(tmp_path, patec):
+    """gemini-3.1-flash-lite wśród samych ujęć Pateca potrafi orzec, że nie ma go nigdzie."""
+    found, = World(tmp_path, patec, others=[(600, 700)], needs_company=True).find(short())
+    assert found
+
+
+def test_shot_put_in_both_groups_is_not_confirmed(tmp_path):
+    assert World(tmp_path, patec=[(95, 200)], torn=range(1, 100)).find(short()) == [None]
 
 
 def test_covered_face_does_not_open_a_reel(tmp_path):
