@@ -71,6 +71,14 @@ def test_title_covers_the_whole_reel_and_background_is_darker(reel):
     assert pixel(reel, 2.5, 1080, 300)[0] < pixel(reel, 2.5, 1080, 1920)[0] - 20
 
 
+@pytest.mark.parametrize("shade, darkest, brightest", [("white", 80, 125), ("0x606060", 45, 65)], ids=["jasne niebo", "ciemna scena"])
+def test_title_is_readable_on_any_background(title, tmp_path, shade, darkest, brightest):
+    """Żółty tytuł na białym niebie ginął. Jasne miejsca tła są ściemniane mocniej, ciemne zostają."""
+    media.run_ffmpeg(["-f", "lavfi", "-i", f"color={shade}:s=640x360:r=25:d=2", "-c:v", "libx264", "-preset", "ultrafast", str(tmp_path / "film.mp4")])
+    render.compose(tmp_path / "film.mp4", natural(0.0, 1.0), title, tmp_path / "rolka.mp4")
+    assert all(darkest <= value <= brightest for value in pixel(tmp_path / "rolka.mp4", 0.5, 100, 300))
+
+
 def test_sound_does_not_drift(reel):
     raw = subprocess.run([media.FFMPEG, "-v", "error", "-i", str(reel), "-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True)
     samples = array.array("h", raw.stdout)

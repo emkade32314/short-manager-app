@@ -7,6 +7,7 @@ from .layout import HEIGHT, WIDTH, layout_for
 
 FADE = 0.015        # wygaszenie dźwięku na łączeniach, żeby nie strzelało
 MUTE_FADE = 0.01    # to samo na brzegach wyciszonego słowa
+DIM_BRIGHT = "lutyuv=y='if(gt(val,80),80+(val-80)*0.3,val)'"  # jasne tło, np. niebo, ściemnia mocniej, bo ginie na nim żółty tytuł
 SAMPLE = (96, 54)   # do porównania obrazów wystarczy miniatura
 SAME_PICTURE = 25   # średnia różnica jasności (0-255), powyżej której to już inny obraz
 
@@ -39,7 +40,7 @@ def compose(video, cut, title_picture, out, progress=None):
         f"[glos]{_muted(cut.mutes)}[dzwiek]",
         "[film]split=2[b][f]",
         "[b]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=9,"
-        f"scale={WIDTH}:{HEIGHT}:flags=bicubic,eq=brightness=-0.16:saturation=0.85[tlo]",
+        f"eq=brightness=-0.16:saturation=0.85,{DIM_BRIGHT},scale={WIDTH}:{HEIGHT}:flags=bicubic[tlo]",
         f"[f]scale={look.scaled[0]}:{look.scaled[1]},crop={look.visible[0]}:{look.visible[1]}[srodek]",
         "[tlo][srodek]overlay=(W-w)/2:(H-h)/2[obraz]",
         f"[{len(cuts)}:v]format=rgba[tytul]",
