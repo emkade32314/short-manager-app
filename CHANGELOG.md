@@ -1,5 +1,9 @@
 # Lista zmian
 
+## 1.0.1 (2027-01-02)
+
+- Cmd+C kopiuje zaznaczony tekst. Wcześniej zamykało program.
+
 ## 1.0.0 (2026-12-30)
 
 - Shorts: wklejasz link, a gotowe rolki w 4K trafiają do folderu. Każda zaczyna się od twarzy Pateca.

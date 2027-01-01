@@ -33,6 +33,13 @@ def test_app_passes_the_same_check_as_a_downloaded_one(app):
     assert demand.strip() == f'designated => identifier "{updates.IDENTIFIER}"'  # dzięki temu zgody systemu przechodzą na następną wersję
 
 
+def test_copy_in_the_menu_copies_text(app):
+    """Samo `copy` klonuje obiekt, a okna ze stroną sklonować się nie da, więc Cmd+C zamykało program."""
+    listed = subprocess.run(["otool", "-v", "-s", "__TEXT", "__objc_methname", app / "Contents/MacOS/Short Manager"], capture_output=True, text=True, check=True).stdout
+    names = {line.split()[-1] for line in listed.splitlines() if line.strip()}
+    assert {"cut:", "copy:", "paste:", "selectAll:"} <= names and "copy" not in names
+
+
 def test_tools_inside_work_on_their_own(app):
     inside = app / "Contents/Resources"
     script = ("import json, sys, shortmanager.__main__, yt_dlp, Cryptodome, yt_dlp_ejs; from shortmanager import places, media, youtube, changes; "

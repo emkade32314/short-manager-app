@@ -1,5 +1,6 @@
 import json
 
+from shortmanager import VERSION
 from shortmanager.store import hide_paths
 
 from test_server import FILM, KEY, w  # noqa: F401
@@ -21,7 +22,7 @@ def test_report_has_what_is_needed_and_nothing_private(w):  # noqa: F811
     w.settings.update({"captions": True, "mute_curses": True})
     status, report = w.get("/api/report")
     assert status == 200
-    for word in ("1.0.0", "Włączone: napisy, wyciszanie przekleństw", "macOS", "Film", "Coś nie wyszło", "Render padł", "bo tak", "pipeline.py", "line 5"):
+    for word in (VERSION, "Włączone: napisy, wyciszanie przekleństw", "macOS", "Film", "Coś nie wyszło", "Render padł", "bo tak", "pipeline.py", "line 5"):
         assert word in report, word
     for secret in (KEY, KEY[-4:], "Tajny Dysk", "/Volumes", "/Users", "ktos", "example.com", "moj-tajny-temat", str(w.places.work)):
         assert secret not in report, secret

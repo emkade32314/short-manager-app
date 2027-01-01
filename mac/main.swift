@@ -211,7 +211,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         }
         add("Short Manager", [("O programie", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), ("Ukryj", #selector(NSApplication.hide), "h"),
                               ("Zakończ", #selector(NSApplication.terminate), "q")])
-        add("Edycja", [("Cofnij", Selector(("undo:")), "z"), ("Przywróć", Selector(("redo:")), "Z"), ("Wytnij", #selector(NSText.cut), "x"), ("Kopiuj", #selector(NSText.copy), "c"),
+        add("Edycja", [("Cofnij", Selector(("undo:")), "z"), ("Przywróć", Selector(("redo:")), "Z"), ("Wytnij", #selector(NSText.cut), "x"), ("Kopiuj", #selector(NSText.copy(_:)), "c"),
                        ("Wklej", #selector(NSText.paste), "v"), ("Zaznacz wszystko", #selector(NSText.selectAll), "a")])
         add("Okno", [("Otwórz Short Manager", #selector(show), "0"), ("Odśwież", #selector(refresh), "r"), ("Zminimalizuj", #selector(NSWindow.performMiniaturize), "m"),
                      ("Zamknij", #selector(NSWindow.performClose), "w")])

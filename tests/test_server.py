@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from shortmanager import gemini, links, photos, template, youtube
+from shortmanager import VERSION, gemini, links, photos, template, youtube
 from shortmanager import places as places_module
 from shortmanager.downloader import Downloader
 from shortmanager.pipeline import Pipeline
@@ -93,7 +93,7 @@ def test_whole_way_through_the_api(w):
     assert status == 200 and answer == {"added": [FILM], "existing": [], "bad": ["bzdura"]}
     state = w.get("/api/state")[1]
     assert state["films"][0]["id"] == FILM and state["films"][0]["status"] == "queued" and state["films"][0]["shorts"] == []
-    assert state["version"] == "1.0.0"
+    assert state["version"] == VERSION
     assert w.post(f"/api/films/{FILM}/remove")[0] == 200
     assert w.get("/api/state")[1]["films"] == []
 
